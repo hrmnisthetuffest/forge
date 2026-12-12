@@ -109,11 +109,12 @@ int main(int argc, char *argv[]) {
            "EOF");
   } else if (strcmp(argv[1], "build") == 0) {
     printf("Building...\n");
-    // Store the GCC command
-    char command[256];
 
-    // Construct the GCC command using existing variables
-    snprintf(command, sizeof(command), "gcc %s -o %s", build_source, build_output);
+    // Reject paths that gcc would read as an option.
+    if (build_source[0] == '-' || build_output[0] == '-') {
+      printf("Invalid path in forge.ini\n");
+      return 1;
+    }
 
     // Store start and end times
     struct timespec start, end;
@@ -121,8 +122,18 @@ int main(int argc, char *argv[]) {
     // Start timer
     clock_gettime(CLOCK_MONOTONIC, &start);
 
-    // Execute GCC and compile the project
-    int result = system(command);
+    // Execute GCC directly (no shell) and compile the project
+    int result = 1;
+    pid_t pid = fork();
+    if (pid == 0) {
+      execlp("gcc", "gcc", build_source, "-o", build_output, (char *)NULL);
+      _exit(127); // Only reached if exec fails.
+    } else if (pid > 0) {
+      int status = 0;
+      if (waitpid(pid, &status, 0) > 0 && WIFEXITED(status)) {
+        result = WEXITSTATUS(status);
+      }
+    }
 
     // Stop timer
     clock_gettime(CLOCK_MONOTONIC, &end);
@@ -137,12 +148,28 @@ int main(int argc, char *argv[]) {
       printf("Finished in %.3f seconds\n", elapsed);
     } else {
       printf("\nBuild failed!\n");
+      return 1; // Non-zero exit so scripts can detect failure.
     }
   }
 
   else if (strcmp(argv[1], "run") == 0) {
     printf("Running...\n");
-    system(build_output);
+
+    // Reject paths that could be read as an option.
+    if (build_output[0] == '-') {
+      printf("Invalid output path in forge.ini\n");
+      return 1;
+    }
+
+    // Execute the binary directly (no shell).
+    pid_t pid = fork();
+    if (pid == 0) {
+      execl(build_output, build_output, (char *)NULL);
+      _exit(127); // Only reached if exec fails.
+    } else if (pid > 0) {
+      int status = 0;
+      waitpid(pid, &status, 0);
+    }
 
   }
 
