@@ -1,22 +1,63 @@
 #include <stdio.h>
-#include <string.h>
 #include <stdlib.h>
+#include <string.h>
+#include <time.h>
 
 int main(int argc, char *argv[]) {
 
-    if (argc < 2) {
-        printf("Use: forge <command>\n");
+  char build_source[100] = "src/main.c"; // Default source file.
+  char build_output[100] = "build/main"; // Default output file.
+
+  // This function reads forge.ini.
+  void read_config() {
+
+    FILE *file = fopen("forge.ini", "r"); // Open the configuration file.
+
+    if (file == NULL) { // Check if the file failed to open.
+      printf("Could not open forge.ini!\n"); // Show an error.
+      return;                                // Stop reading.
     }
 
-    else if (strcmp(argv[1], "init") == 0) {
-        printf("initing C project...\n");
-        printf("initializing git...");
-        system("git init");
-        printf("intializing the project...");
-        system("mkdir build");
-        system("mkdir src");
-        system("cd src");
-       system("cat > src/main.c << 'EOF'\n"
+    char line[256]; // Temporary storage for each line.
+
+    while (fgets(line, sizeof(line), file)) { // Read one line at a time.
+
+      char *equals = strchr(line, '='); // Find the equals sign.
+
+      if (equals == NULL)
+        continue; // Ignore lines without an equals sign.
+
+      *equals = '\0'; // Split the line into key and value.
+
+      char *key = line;         // Everything before '=' is the key.
+      char *value = equals + 1; // Everything after '=' is the value.
+
+      value[strcspn(value, "\r\n")] = '\0'; // Remove the newline.
+
+      if (strcmp(key, "source ") == 0 || strcmp(key, "source") == 0) {
+        sscanf(value, "%99s", build_source); // Store the source path.
+      }
+
+      if (strcmp(key, "output ") == 0 || strcmp(key, "output") == 0) {
+        sscanf(value, "%99s", build_output); // Store the output path.
+      }
+    }
+
+    fclose(file); // Close the configuration file.
+  }
+
+  if (argc < 2) {
+    printf("Use: forge <command>\n");
+  }
+
+  else if (strcmp(argv[1], "init") == 0) {
+    printf("initing C project...\n");
+    printf("initializing git...\n");
+    system("git init");
+    printf("intializing the project...\n");
+    system("mkdir build");
+    system("mkdir src");
+    system("cat > src/main.c << 'EOF'\n"
            "#include <stdio.h>\n"
            "\n"
            "int main() {\n"
@@ -24,18 +65,59 @@ int main(int argc, char *argv[]) {
            "    return 0;\n"
            "}\n"
            "EOF");
-       }
-    else if (strcmp(argv[1], "build") == 0) {
-        printf("Building...\n");
-    }
+    system("cat > forge.ini << 'EOF'\n"
+           "[project]\n"
+           "name = my-project\n"
+           "version = 0.1.0\n"
+           "language = c\n"
+           "\n"
+           "[build]\n"
+           "compiler = gcc\n"
+           "source = src/main.c\n"
+           "output = build/main\n"
+           "EOF");
+  } else if (strcmp(argv[1], "build") == 0) {
+    printf("Building...\n");
+    // Store the GCC command
+    char command[256];
 
-    else if (strcmp(argv[1], "run") == 0) {
-        printf("Running...\n");
-    }
+    // Construct the GCC command using existing variables
+    sprintf(command, "gcc %s -o %s", build_source, build_output);
 
-    else if (strcmp(argv[1], "clean") == 0) {
-        printf("Cleaning...\n");
-    }
+    // Store start and end times
+    struct timespec start, end;
 
-    return 0;
+    // Start timer
+    clock_gettime(CLOCK_MONOTONIC, &start);
+
+    // Execute GCC and compile the project
+    int result = system(command);
+
+    // Stop timer
+    clock_gettime(CLOCK_MONOTONIC, &end);
+
+    // Calculate compilation time
+    double elapsed = (end.tv_sec - start.tv_sec) +
+                     (end.tv_nsec - start.tv_nsec) / 1000000000.0;
+
+    // Display result
+    if (result == 0) {
+      printf("\nBuild successful!\n");
+      printf("Finished in %.3f seconds\n", elapsed);
+    } else {
+      printf("\nBuild failed!\n");
+    }
+  }
+
+  else if (strcmp(argv[1], "run") == 0) {
+    printf("Running...\n");
+    system(build_output);
+
+  }
+
+  else if (strcmp(argv[1], "clean") == 0) {
+    printf("Cleaning...\n");
+  }
+
+  return 0;
 }
