@@ -23,15 +23,15 @@ forge check   →  fast syntax-only check
 
 ```sh
 # 1. Build forge itself
-gcc -Wall -Wextra -o forge src/forge.c
+gcc -Wall -Wextra -o src/forge src/forge.c
 
 # 2. Create a new C project
-./forge init
+./src/forge init
 
 # 3. Build, run, and check it
-./forge build
-./forge run
-./forge check
+./src/forge build
+./src/forge run
+./src/forge check
 ```
 
 `forge init` creates:
