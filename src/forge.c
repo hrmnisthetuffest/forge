@@ -1,7 +1,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/types.h>
+#include <sys/wait.h>
 #include <time.h>
+#include <unistd.h>
 
 int main(int argc, char *argv[]) {
 
@@ -121,18 +124,29 @@ int main(int argc, char *argv[]) {
 
     read_config(); // Load the source path from forge.ini.
 
-    char command[256];
-
-    // Construct GCC check command
-    snprintf(command, sizeof(command), "gcc -fsyntax-only %s", build_source);
+    // Reject source paths that gcc would read as an option.
+    if (build_source[0] == '-') {
+      printf("Invalid source path: %s\n", build_source);
+      return 1;
+    }
 
     struct timespec start, end;
 
     // Start timer
     clock_gettime(CLOCK_MONOTONIC, &start);
 
-    // Execute check
-    int result = system(command);
+    // Execute check without a shell, passing arguments directly to gcc.
+    int result = 1;
+    pid_t pid = fork();
+    if (pid == 0) {
+      execlp("gcc", "gcc", "-fsyntax-only", build_source, (char *)NULL);
+      _exit(127); // Only reached if exec fails.
+    } else if (pid > 0) {
+      int status = 0;
+      if (waitpid(pid, &status, 0) > 0 && WIFEXITED(status)) {
+        result = WEXITSTATUS(status);
+      }
+    }
 
     // Stop timer
     clock_gettime(CLOCK_MONOTONIC, &end);
