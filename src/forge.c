@@ -51,9 +51,37 @@ int main(int argc, char *argv[]) {
 
   if (argc < 2) {
     printf("Use: forge <command>\n");
+    return 0;
   }
 
-  else if (strcmp(argv[1], "init") == 0) {
+  read_config(); // Load forge.ini once for every command.
+
+  if (strcmp(argv[1], "init") == 0) {
+    printf("initing C project...\n");
+    printf("initializing git...\n");
+    system("git init");
+    printf("intializing the project...\n");
+    system("mkdir -p build src");
+    system("cat > src/main.c << 'EOF'\n"
+           "#include <stdio.h>\n"
+           "\n"
+           "int main() {\n"
+           "    printf(\"Hello World!\\n\");\n"
+           "    return 0;\n"
+           "}\n"
+           "EOF");
+    system("cat > forge.ini << 'EOF'\n"
+           "[project]\n"
+           "name = my-project\n"
+           "version = 0.1.0\n"
+           "language = c\n"
+           "\n"
+           "[build]\n"
+           "compiler = gcc\n"
+           "source = src/main.c\n"
+           "output = build/main\n"
+           "EOF");
+  } else if (strcmp(argv[1], "init") == 0) {
     printf("initing C project...\n");
     printf("initializing git...\n");
     system("git init");
@@ -85,7 +113,7 @@ int main(int argc, char *argv[]) {
     char command[256];
 
     // Construct the GCC command using existing variables
-    sprintf(command, "gcc %s -o %s", build_source, build_output);
+    snprintf(command, sizeof(command), "gcc %s -o %s", build_source, build_output);
 
     // Store start and end times
     struct timespec start, end;
@@ -119,10 +147,7 @@ int main(int argc, char *argv[]) {
   }
 
   else if (strcmp(argv[1], "check") == 0) {
-    printf("checking...\n");
     printf("Checking project...\n");
-
-    read_config(); // Load the source path from forge.ini.
 
     // Reject source paths that gcc would read as an option.
     if (build_source[0] == '-') {
