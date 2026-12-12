@@ -115,8 +115,41 @@ int main(int argc, char *argv[]) {
 
   }
 
-  else if (strcmp(argv[1], "clean") == 0) {
-    printf("Cleaning...\n");
+  else if (strcmp(argv[1], "check") == 0) {
+    printf("checking...\n");
+    printf("Checking project...\n");
+
+    read_config(); // Load the source path from forge.ini.
+
+    char command[256];
+
+    // Construct GCC check command
+    snprintf(command, sizeof(command), "gcc -fsyntax-only %s", build_source);
+
+    struct timespec start, end;
+
+    // Start timer
+    clock_gettime(CLOCK_MONOTONIC, &start);
+
+    // Execute check
+    int result = system(command);
+
+    // Stop timer
+    clock_gettime(CLOCK_MONOTONIC, &end);
+
+    // Calculate elapsed time
+    double elapsed = (end.tv_sec - start.tv_sec) +
+                     (end.tv_nsec - start.tv_nsec) / 1000000000.0;
+
+    // Display result
+    if (result == 0) {
+      printf("\nCheck successful!\n");
+      printf("Finished in %.3f seconds\n", elapsed);
+    } else {
+      printf("\nCheck failed!\n");
+      printf("Finished in %.3f seconds\n", elapsed);
+      return 1; // Non-zero exit so scripts can detect failure.
+    }
   }
 
   return 0;
