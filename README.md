@@ -34,6 +34,23 @@ gcc -Wall -Wextra -o src/forge src/forge.c
 ./src/forge check
 ```
 
+### Add forge to your PATH
+
+Link the binary into a folder on your `PATH` so `forge` works from any directory:
+
+```sh
+mkdir -p ~/.local/bin
+ln -sfn "$(pwd)/src/forge" ~/.local/bin/forge
+```
+
+Make sure `~/.local/bin` is on your `PATH` (add this to `~/.bashrc` if it isn't):
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+Then open a new terminal and run `forge check` from any project. On Windows, use WSL or MSYS2 with `gcc`, since the tool uses POSIX calls.
+
 `forge init` creates:
 
 ```
