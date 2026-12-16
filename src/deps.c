@@ -77,11 +77,12 @@ static void lock_load(void) {
       continue;
     LockEntry e;
     memset(&e, 0, sizeof(e));
-    char ref[128];
-    if (sscanf(line, "%63s %63s %511s %127s", e.name, e.sha, e.url, ref) < 3)
+    char ref[128] = "";
+    int nf = sscanf(line, "%63s %63s %511s %127s", e.name, e.sha, e.url, ref);
+    if (nf < 3)
       continue;
-    if (strcmp(ref, "-") != 0 && strlen(ref) > 0)
-      strcpy(e.ref, ref);
+    if (nf == 4 && strcmp(ref, "-") != 0)
+      snprintf(e.ref, sizeof(e.ref), "%s", ref);
     LockEntry *grown = realloc(g_lock, (g_nlock + 1) * sizeof(LockEntry));
     if (grown == NULL)
       break;
@@ -649,8 +650,8 @@ static int edit_ini(const char *name, const char *spec /* NULL = remove */) {
       if (w > 0 && out[w - 1] != '\n' && !eol)
         out[w++] = '\n';
     }
-    if (spec && t[0] == '[' && in_deps) {
-      w += (size_t)sprintf(out + w, "%s = %s\n", name, spec);
+    if (spec && t[0] == '[' && in_deps && !changed) { // insert once only
+      w += (size_t)snprintf(out + w, cap - w, "%s = %s\n", name, spec);
       changed = 1;
     }
     free(t);
@@ -659,11 +660,11 @@ static int edit_ini(const char *name, const char *spec /* NULL = remove */) {
   if (spec && have_section && !changed) { // [dependencies] was the last section
     if (w > 0 && out[w - 1] != '\n')
       out[w++] = '\n';
-    w += (size_t)sprintf(out + w, "%s = %s\n", name, spec);
+    w += (size_t)snprintf(out + w, cap - w, "%s = %s\n", name, spec);
     changed = 1;
   }
   if (spec && !have_section) {
-    w += (size_t)sprintf(out + w, "\n[dependencies]\n%s = %s\n", name, spec);
+    w += (size_t)snprintf(out + w, cap - w, "\n[dependencies]\n%s = %s\n", name, spec);
     changed = 1;
   }
   out[w] = '\0';

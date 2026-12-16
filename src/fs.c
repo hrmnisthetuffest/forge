@@ -243,14 +243,27 @@ char *fs_read_all(const char *path) {
 }
 
 int fs_write_all(const char *path, const char *data) {
-  char tmp[FORGE_PATH_MAX + 8];
-  if (snprintf(tmp, sizeof(tmp), "%s.tmp", path) >= (int)sizeof(tmp))
+  // mkstemp creates a fresh, unpredictable file (O_EXCL), so a planted
+  // symlink or pre-existing ".tmp" file is never written through.
+  char tmp[FORGE_PATH_MAX + 16];
+  if (snprintf(tmp, sizeof(tmp), "%s.XXXXXX", path) >= (int)sizeof(tmp))
     return -1;
-  FILE *f = fopen(tmp, "wb");
-  if (f == NULL)
+  int fd = mkstemp(tmp);
+  if (fd < 0)
     return -1;
+  FILE *f = fdopen(fd, "wb");
+  if (f == NULL) {
+    close(fd);
+    unlink(tmp);
+    return -1;
+  }
   int ok = fputs(data, f) >= 0;
   if (fclose(f) != 0)
+    ok = 0;
+  // mkstemp creates 0600; match a normal file's default permissions.
+  mode_t um = umask(0);
+  umask(um);
+  if (ok && chmod(tmp, 0666 & ~um) != 0)
     ok = 0;
   if (!ok || rename(tmp, path) != 0) {
     unlink(tmp);
