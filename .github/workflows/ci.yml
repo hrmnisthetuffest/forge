@@ -1,0 +1,18 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build forge (warnings are errors)
+        run: gcc -Wall -Wextra -Werror -o forge src/*.c
+      - name: Build forge with the optional TUI
+        run: gcc -Wall -Wextra -DFORGE_TUI -o forge-tui src/*.c -lncurses
+      - name: Build forge with itself
+        run: ./forge build --release
+      - name: Run the test suite
+        run: tests/run.sh ./forge

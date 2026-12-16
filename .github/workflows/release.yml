@@ -1,0 +1,30 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  binaries:
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            name: forge-linux-x86_64
+          - os: macos-latest
+            name: forge-macos
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: gcc -O2 -Wall -Wextra -o ${{ matrix.name }} src/*.c
+      - run: tests/run.sh ./${{ matrix.name }}
+      # First-party gh CLI instead of a third-party action holding a write token.
+      # Both matrix jobs publish to the same tag, so create-or-upload.
+      - name: Publish release asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          ASSET: ${{ matrix.name }}
+        run: |
+          gh release create "$TAG" --title "$TAG" --generate-notes 2>/dev/null || true
+          gh release upload "$TAG" "$ASSET" --clobber
