@@ -178,7 +178,7 @@ static int run_program(const ForgeConfig *cfg, const Args *a, const char *target
   args[n] = NULL;
 
   if (!a->build.quiet)
-    fprintf(stderr, "Running %s\n", exe);
+    fprintf(stderr, "%sRunning %s%s\n", clr(stderr, 'y'), exe, clr(stderr, '0'));
   int rc = proc_run(args);
   free(args);
   return rc < 0 ? 1 : rc;

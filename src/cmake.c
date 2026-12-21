@@ -144,8 +144,8 @@ int cmake_build(const ForgeConfig *cfg, const BuildOpts *o) {
       goto done;
     }
     if (!o->quiet)
-      fprintf(stderr, "Configuring CMake project (%s, %s)\n", cfg->compiler,
-              PROFILE_NAMES[o->profile]);
+      fprintf(stderr, "%sConfiguring CMake project (%s, %s)%s\n", clr(stderr, 'y'),
+              cfg->compiler, PROFILE_NAMES[o->profile], clr(stderr, '0'));
     if (o->verbose) {
       for (size_t i = 0; i < argv.count; i++)
         fprintf(stderr, "%s%s", i ? " " : "      ", argv.items[i]);
@@ -173,7 +173,7 @@ int cmake_build(const ForgeConfig *cfg, const BuildOpts *o) {
     goto done;
   }
   if (!o->quiet)
-    fprintf(stderr, "Building with CMake in %s\n", bdir);
+    fprintf(stderr, "%sBuilding with CMake in %s%s\n", clr(stderr, 'y'), bdir, clr(stderr, '0'));
   struct timespec t0, t1;
   clock_gettime(CLOCK_MONOTONIC, &t0);
   int r = run_list(&argv);
