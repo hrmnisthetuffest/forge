@@ -1,5 +1,6 @@
 #define _XOPEN_SOURCE 700
 #include "deps.h"
+#include "color.h"
 
 #include "fs.h"
 #include "proc.h"
@@ -138,7 +139,7 @@ static int lock_save(void) {
   int rc = fs_write_all(path, buf);
   free(buf);
   if (rc != 0)
-    fprintf(stderr, "forge: cannot write forge.lock\n");
+    forge_err("forge: cannot write forge.lock\n");
   return rc;
 }
 
@@ -211,7 +212,7 @@ static int resolve_ref(const char *dest, const char *ref, char *sha, size_t n) {
 static int ensure_git(const Dep *d, char *dest, size_t destn) {
   int dn = snprintf(dest, destn, "%s/.forge/deps/%s", g_root, d->name);
   if (dn < 0 || (size_t)dn >= destn) {
-    fprintf(stderr, "forge: dependency path too long for '%s'\n", d->name);
+    forge_err("forge: dependency path too long for '%s'\n", d->name);
     return -1;
   }
 
@@ -223,7 +224,7 @@ static int ensure_git(const Dep *d, char *dest, size_t destn) {
     fprintf(stderr, "  Fetching %s from %s\n", d->name, d->loc);
     char *av[] = {"git", "clone", "--quiet", "--", (char *)d->loc, dest, NULL};
     if (proc_run(av) != 0) {
-      fprintf(stderr, "forge: cannot clone dependency '%s'\n", d->name);
+      forge_err("forge: cannot clone dependency '%s'\n", d->name);
       return -1;
     }
   }
@@ -237,7 +238,7 @@ static int ensure_git(const Dep *d, char *dest, size_t destn) {
     fprintf(stderr, "  Updating %s\n", d->name);
     char *av[] = {"git", "-C", dest, "fetch", "--quiet", "--tags", "origin", NULL};
     if (proc_run(av) != 0) {
-      fprintf(stderr, "forge: cannot fetch dependency '%s'\n", d->name);
+      forge_err("forge: cannot fetch dependency '%s'\n", d->name);
       return -1;
     }
   }
@@ -246,7 +247,7 @@ static int ensure_git(const Dep *d, char *dest, size_t destn) {
   if (locked) {
     snprintf(want, sizeof(want), "%s", lk->sha);
   } else if (resolve_ref(dest, d->ref, want, sizeof(want)) != 0) {
-    fprintf(stderr, "forge: dependency '%s': cannot resolve '%s' in %s\n",
+    forge_err("forge: dependency '%s': cannot resolve '%s' in %s\n",
             d->name, d->ref[0] ? d->ref : "default branch", d->loc);
     return -1;
   }
@@ -254,7 +255,7 @@ static int ensure_git(const Dep *d, char *dest, size_t destn) {
   if (git_capture(dest, cur, sizeof(cur), "rev-parse", "HEAD", NULL) != 0 ||
       strcmp(cur, want) != 0) {
     if (git_run(dest, "checkout", "--detach", want) != 0) {
-      fprintf(stderr, "forge: dependency '%s': cannot check out %s\n", d->name,
+      forge_err("forge: dependency '%s': cannot check out %s\n", d->name,
               want);
       return -1;
     }
@@ -262,7 +263,7 @@ static int ensure_git(const Dep *d, char *dest, size_t destn) {
   // Integrity: the working tree must be exactly the pinned commit.
   if (git_capture(dest, cur, sizeof(cur), "rev-parse", "HEAD", NULL) != 0 ||
       strcmp(cur, want) != 0) {
-    fprintf(stderr,
+    forge_err(
             "forge: dependency '%s' integrity check failed: expected %s, got %s\n",
             d->name, want, cur);
     return -1;
@@ -282,7 +283,7 @@ static int resolve_dir(const Dep *d, char *out) {
     return realpath(dest, out) ? 0 : -1;
   }
   if (realpath(d->loc, out) == NULL || fs_kind(out) != FS_DIR) {
-    fprintf(stderr, "forge: dependency '%s': path '%s' not found\n", d->name,
+    forge_err("forge: dependency '%s': path '%s' not found\n", d->name,
             d->loc);
     return -1;
   }
@@ -341,7 +342,7 @@ static void abs_join(char *out, size_t n, const char *dir, const char *rel) {
 
 static int chdir_checked(const char *dir) {
   if (chdir(dir) != 0) {
-    fprintf(stderr, "forge: cannot enter '%s'\n", dir);
+    forge_err("forge: cannot enter '%s'\n", dir);
     return -1;
   }
   return 0;
@@ -354,7 +355,7 @@ static int describe_dep(const ForgeConfig *dc, const char *dir, DepInfo *mine) {
 
   int bn = snprintf(buf, sizeof(buf), "%s/include", dir);
   if (bn < 0 || (size_t)bn >= sizeof(buf)) {
-    fprintf(stderr, "forge: dependency path too long: %s\n", dir);
+    forge_err("forge: dependency path too long: %s\n", dir);
     return -1;
   }
   if (fs_kind(buf) == FS_DIR) {
@@ -386,7 +387,7 @@ int deps_prepare(const ForgeConfig *cfg, const BuildOpts *opts, DepInfo *out) {
 
   char cwd[PATH_MAX];
   if (getcwd(cwd, sizeof(cwd)) == NULL) {
-    fprintf(stderr, "forge: cannot determine current directory\n");
+    forge_err("forge: cannot determine current directory\n");
     return -1;
   }
   const DepInfo *hit = cache_find(cwd);
@@ -411,7 +412,7 @@ int deps_prepare(const ForgeConfig *cfg, const BuildOpts *opts, DepInfo *out) {
     if (resolve_dir(d, dir) != 0)
       goto fail;
     if (strlist_contains(&g_stack, dir)) {
-      fprintf(stderr, "forge: dependency cycle detected at '%s' (%s)\n", d->name,
+      forge_err("forge: dependency cycle detected at '%s' (%s)\n", d->name,
               dir);
       goto fail;
     }
@@ -423,10 +424,10 @@ int deps_prepare(const ForgeConfig *cfg, const BuildOpts *opts, DepInfo *out) {
     int ok = 0;
     DepInfo sub = {0}, mine = {0};
     if (loaded != 0) {
-      fprintf(stderr, "forge: dependency '%s' is not a Forge project (%s/forge.ini)\n",
+      forge_err("forge: dependency '%s' is not a Forge project (%s/forge.ini)\n",
               d->name, dir);
     } else if (!dc.is_lib && !g_fetch_only) {
-      fprintf(stderr,
+      forge_err(
               "forge: dependency '%s' is not a library (set type = lib in its "
               "forge.ini)\n",
               d->name);
@@ -611,7 +612,7 @@ static char *trimmed_line_copy(const char *start, size_t len) {
 static int edit_ini(const char *name, const char *spec /* NULL = remove */) {
   char *text = fs_read_all("forge.ini");
   if (text == NULL) {
-    fprintf(stderr, "forge: cannot read forge.ini (not a Forge project?)\n");
+    forge_err("forge: cannot read forge.ini (not a Forge project?)\n");
     return 1;
   }
   size_t cap = strlen(text) + strlen(name) + (spec ? strlen(spec) : 0) + 64;
@@ -671,12 +672,12 @@ static int edit_ini(const char *name, const char *spec /* NULL = remove */) {
 
   int rc = 1;
   if (!changed) {
-    fprintf(stderr, "forge: dependency '%s' not found in forge.ini\n", name);
+    forge_err("forge: dependency '%s' not found in forge.ini\n", name);
   } else if (fs_write_all("forge.ini", out) != 0) {
-    fprintf(stderr, "forge: cannot write forge.ini\n");
+    forge_err("forge: cannot write forge.ini\n");
   } else if (!ini_valid()) {
     fs_write_all("forge.ini", text); // Restore the original.
-    fprintf(stderr, "forge: that would make forge.ini invalid; nothing changed\n");
+    forge_err("forge: that would make forge.ini invalid; nothing changed\n");
   } else {
     rc = 0;
   }
@@ -687,18 +688,18 @@ static int edit_ini(const char *name, const char *spec /* NULL = remove */) {
 
 int deps_add(const char *name, const char *spec) {
   if (!config_valid_name(name)) {
-    fprintf(stderr, "forge: invalid dependency name '%s'\n", name);
+    forge_err("forge: invalid dependency name '%s'\n", name);
     return 1;
   }
   ForgeConfig cfg;
   if (config_load(&cfg) != 0) {
     config_free(&cfg);
-    fprintf(stderr, "forge: no valid forge.ini here\n");
+    forge_err("forge: no valid forge.ini here\n");
     return 1;
   }
   for (size_t i = 0; i < cfg.ndeps; i++) {
     if (strcmp(cfg.deps[i].name, name) == 0) {
-      fprintf(stderr, "forge: dependency '%s' already exists\n", name);
+      forge_err("forge: dependency '%s' already exists\n", name);
       config_free(&cfg);
       return 1;
     }
@@ -713,7 +714,7 @@ int deps_add(const char *name, const char *spec) {
 
   int rc = edit_ini(name, full);
   if (rc == 0)
-    fprintf(stderr, "Added dependency %s = %s\n", name, full);
+    fprintf(stderr, "%sAdded dependency %s = %s%s\n", clr(stderr, 'g'), name, full, clr(stderr, '0'));
   return rc;
 }
 
@@ -726,7 +727,7 @@ int deps_remove(const char *name) {
     lock_remove(name);
     if (g_lock_dirty)
       lock_save();
-    fprintf(stderr, "Removed dependency %s\n", name);
+    fprintf(stderr, "%sRemoved dependency %s%s\n", clr(stderr, 'g'), name, clr(stderr, '0'));
   }
   return rc;
 }

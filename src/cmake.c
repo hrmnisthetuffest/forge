@@ -1,5 +1,6 @@
 #define _XOPEN_SOURCE 700
 #include "cmake.h"
+#include "color.h"
 
 #include "fs.h"
 #include "proc.h"
@@ -67,18 +68,18 @@ static int run_list(const StrList *l) {
 int cmake_build(const ForgeConfig *cfg, const BuildOpts *o) {
   char cmake[PATH_MAX], cc[PATH_MAX], cxx[PATH_MAX] = "";
   if (!proc_which("cmake", cmake, sizeof(cmake))) {
-    fprintf(stderr, "forge: CMakeLists.txt found, but 'cmake' is not installed.\n"
+    forge_err("forge: CMakeLists.txt found, but 'cmake' is not installed.\n"
                     "       Install it (e.g. 'sudo pacman -S cmake', 'sudo apt install "
                     "cmake' or 'brew install cmake') and try again.\n");
     return 1;
   }
   if (cfg->compiler[0] == '-' || cfg->compiler[0] == '\0' ||
       cfg->build_dir[0] == '-' || cfg->build_dir[0] == '\0') {
-    fprintf(stderr, "forge: invalid compiler or build_dir in forge.ini\n");
+    forge_err("forge: invalid compiler or build_dir in forge.ini\n");
     return 1;
   }
   if (!proc_which(cfg->compiler, cc, sizeof(cc))) {
-    fprintf(stderr,
+    forge_err(
             "forge: compiler '%s' not found in PATH (%s).\n"
             "       Install it, or choose another with [compiler] type = clang|gcc "
             "in forge.ini.\n",
@@ -93,7 +94,7 @@ int cmake_build(const ForgeConfig *cfg, const BuildOpts *o) {
   char bdir[PATH_MAX];
   if (snprintf(bdir, sizeof(bdir), "%s/cmake/%s", cfg->build_dir,
                PROFILE_NAMES[o->profile]) >= (int)sizeof(bdir)) {
-    fprintf(stderr, "forge: build_dir too long\n");
+    forge_err("forge: build_dir too long\n");
     return 1;
   }
   char cache_path[PATH_MAX + 20];
@@ -106,7 +107,7 @@ int cmake_build(const ForgeConfig *cfg, const BuildOpts *o) {
     char old[PATH_MAX];
     if (cache_get(cache, "CMAKE_C_COMPILER", old, sizeof(old)) &&
         !same_file(old, cc)) {
-      fprintf(stderr,
+      forge_err(
               "forge: %s was configured with %s, but forge.ini selects %s (%s).\n"
               "       CMake cannot change compiler in an existing build directory.\n"
               "       Run 'forge clean' (or delete %s) and build again, or set the "
@@ -139,7 +140,7 @@ int cmake_build(const ForgeConfig *cfg, const BuildOpts *o) {
     if (ok && cxx[0])
       setenv("CXX", cxx, 1);
     if (!ok) {
-      fprintf(stderr, "forge: out of memory\n");
+      forge_err("forge: out of memory\n");
       goto done;
     }
     if (!o->quiet)
@@ -152,7 +153,7 @@ int cmake_build(const ForgeConfig *cfg, const BuildOpts *o) {
     }
     int r = run_list(&argv);
     if (r != 0) {
-      fprintf(stderr, "forge: CMake configuration failed (exit %d)\n", r);
+      forge_err("forge: CMake configuration failed (exit %d)\n", r);
       goto done;
     }
     strlist_free(&argv);
@@ -168,7 +169,7 @@ int cmake_build(const ForgeConfig *cfg, const BuildOpts *o) {
   if (ok && o->verbose)
     ok = strlist_push(&argv, "--verbose") == 0;
   if (!ok) {
-    fprintf(stderr, "forge: out of memory\n");
+    forge_err("forge: out of memory\n");
     goto done;
   }
   if (!o->quiet)
@@ -178,12 +179,13 @@ int cmake_build(const ForgeConfig *cfg, const BuildOpts *o) {
   int r = run_list(&argv);
   clock_gettime(CLOCK_MONOTONIC, &t1);
   if (r != 0) {
-    fprintf(stderr, "forge: CMake build failed (exit %d)\n", r);
+    forge_err("forge: CMake build failed (exit %d)\n", r);
     goto done;
   }
   if (!o->quiet)
-    fprintf(stderr, "Build finished [%s] in %.3fs (CMake)\n", PROFILE_NAMES[o->profile],
-            (double)(t1.tv_sec - t0.tv_sec) + (double)(t1.tv_nsec - t0.tv_nsec) / 1e9);
+    fprintf(stderr, "%sBuild finished%s [%s] in %s%.3fs%s (CMake)\n", clr(stderr, 'g'),
+            clr(stderr, '0'), PROFILE_NAMES[o->profile], clr(stderr, 't'),
+            (double)(t1.tv_sec - t0.tv_sec) + (double)(t1.tv_nsec - t0.tv_nsec) / 1e9, clr(stderr, '0'));
   rc = 0;
 
 done:
@@ -202,7 +204,7 @@ int cmake_find_exe(const ForgeConfig *cfg, const BuildOpts *o, char *out, size_t
     return -1;
   DIR *d = opendir(bdir);
   if (!d) {
-    fprintf(stderr, "forge: cannot open %s\n", bdir);
+    forge_err("forge: cannot open %s\n", bdir);
     return -1;
   }
   StrList found = {0};
@@ -232,9 +234,9 @@ int cmake_find_exe(const ForgeConfig *cfg, const BuildOpts *o, char *out, size_t
   if (pick && snprintf(out, cap, "%s", pick) < (int)cap)
     rc = 0;
   else if (!pick && found.count == 0)
-    fprintf(stderr, "forge: no executable found in %s (is this a library?)\n", bdir);
+    forge_err("forge: no executable found in %s (is this a library?)\n", bdir);
   else if (!pick) {
-    fprintf(stderr, "forge: several executables in %s; name the project after the one to run:\n", bdir);
+    forge_err("forge: several executables in %s; name the project after the one to run:\n", bdir);
     for (size_t i = 0; i < found.count; i++)
       fprintf(stderr, "  %s\n", found.items[i]);
   }

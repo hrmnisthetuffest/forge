@@ -416,6 +416,18 @@ else
   echo "SKIP: cmake/clang/gcc not all installed; CMake tests not run"
 fi
 
+# ---------------------------------------------------------------------- colour
+cd "$WORK/cc1"; printf '[build]\nsource = src\noutput = build/app\ncompiler = gcc\n' > forge.ini
+run clean
+OUT=$(FORGE_COLOR=always "$FORGE" build 2>&1); RC=$?; rc 0 "coloured build"
+echo "$OUT" | grep -q $'\033\\[32mBuild finished' && ok || bad "green success line" 1
+echo "$OUT" | grep -q $'\033\\[1;36m[0-9.]*s' && ok || bad "highlighted time" 1
+printf '[build]\nsource = nope\n' > forge.ini
+OUT=$(FORGE_COLOR=always "$FORGE" build 2>&1); RC=$?; rc 1 "coloured error"
+echo "$OUT" | grep -q $'\033\\[31mforge:' && ok || bad "red error line" 1
+OUT=$(NO_COLOR=1 FORGE_COLOR= "$FORGE" build 2>&1); echo "$OUT" | grep -q $'\033' && bad "NO_COLOR ignored" 1 || ok
+run build; echo "$OUT" | grep -q $'\033' && bad "colour leaked into non-tty output" 1 || ok
+
 # ------------------------------------------------------------------------ misc
 run --version; has "forge"
 run bogus; rc 1 "unknown command"

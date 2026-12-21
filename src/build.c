@@ -1,5 +1,6 @@
 #define _XOPEN_SOURCE 700
 #include "build.h"
+#include "color.h"
 
 #include "deps.h"
 #include "fs.h"
@@ -118,14 +119,14 @@ static int ctx_init(Ctx *c, const ForgeConfig *cfg, const BuildOpts *o) {
       cfg->source[0] == '-' || cfg->source[0] == '\0' ||
       cfg->output[0] == '-' || cfg->output[0] == '\0' ||
       cfg->build_dir[0] == '-' || cfg->build_dir[0] == '\0') {
-    fprintf(stderr, "forge: invalid compiler, source, output or build_dir in "
+    forge_err("forge: invalid compiler, source, output or build_dir in "
                     "forge.ini\n");
     return -1;
   }
 
   char cc[PATH_MAX];
   if (!proc_which(cfg->compiler, cc, sizeof(cc))) {
-    fprintf(stderr,
+    forge_err(
             "forge: compiler '%s' not found in PATH (%s).\n"
             "       Install it, or choose another with [compiler] type = clang|gcc "
             "in forge.ini.\n",
@@ -137,7 +138,7 @@ static int ctx_init(Ctx *c, const ForgeConfig *cfg, const BuildOpts *o) {
 
   if (snprintf(c->prof_dir, sizeof(c->prof_dir), "%s/%s", cfg->build_dir,
                PROFILE_NAMES[o->profile]) >= (int)sizeof(c->prof_dir)) {
-    fprintf(stderr, "forge: build_dir too long\n");
+    forge_err("forge: build_dir too long\n");
     return -1;
   }
 
@@ -150,12 +151,12 @@ static int ctx_init(Ctx *c, const ForgeConfig *cfg, const BuildOpts *o) {
   // Sources.
   FsKind kind = fs_kind(cfg->source);
   if (kind == FS_NONE) {
-    fprintf(stderr, "forge: source path '%s' does not exist\n", cfg->source);
+    forge_err("forge: source path '%s' does not exist\n", cfg->source);
     return -1;
   }
   c->dir_mode = kind == FS_DIR;
   if (strlen(cfg->source) >= sizeof(c->root)) {
-    fprintf(stderr, "forge: source path too long\n");
+    forge_err("forge: source path too long\n");
     return -1;
   }
   strcpy(c->root, cfg->source);
@@ -164,7 +165,7 @@ static int ctx_init(Ctx *c, const ForgeConfig *cfg, const BuildOpts *o) {
     c->root[--n] = '\0';
   if (!c->dir_mode) {
     if (n < 3 || strcmp(c->root + n - 2, ".c") != 0) {
-      fprintf(stderr, "forge: source '%s' is not a .c file or directory\n",
+      forge_err("forge: source '%s' is not a .c file or directory\n",
               cfg->source);
       return -1;
     }
@@ -218,7 +219,7 @@ static int ctx_init(Ctx *c, const ForgeConfig *cfg, const BuildOpts *o) {
   rc |= add_prefixed(&c->link_post, "-l", &cfg->libs);
   rc |= add_prefixed(&c->link_post, "-l", &c->deps.libs);
   if (rc != 0) {
-    fprintf(stderr, "forge: out of memory\n");
+    forge_err("forge: out of memory\n");
     return -1;
   }
   return 0;
@@ -330,7 +331,7 @@ static int run_jobs(Ctx *c, Job *jobs, size_t n, const char *verb) {
   if (pids == NULL || slot_job == NULL) {
     free(pids);
     free(slot_job);
-    fprintf(stderr, "forge: out of memory\n");
+    forge_err("forge: out of memory\n");
     return 1;
   }
 
@@ -377,7 +378,7 @@ static int run_jobs(Ctx *c, Job *jobs, size_t n, const char *verb) {
     Job *j = &jobs[slot_job[s]];
     if (rc != 0) {
       failed++;
-      fprintf(stderr, "forge: failed to compile %s\n", j->src);
+      forge_err("forge: failed to compile %s\n", j->src);
       if (j->obj)
         unlink(j->obj);
       if (j->depf)
@@ -385,7 +386,7 @@ static int run_jobs(Ctx *c, Job *jobs, size_t n, const char *verb) {
       if (j->stamp)
         unlink(j->stamp);
     } else if (j->stamp && fs_write_all(j->stamp, j->want) != 0) {
-      fprintf(stderr, "forge: cannot write %s\n", j->stamp);
+      forge_err("forge: cannot write %s\n", j->stamp);
       failed++;
     }
   }
@@ -476,7 +477,7 @@ static int compile_sources(Ctx *c, const char *root, int dir_mode,
   int rc = 1;
   char **expected = calloc(all_srcs->count ? all_srcs->count : 1, sizeof(char *));
   if (jobs == NULL || expected == NULL) {
-    fprintf(stderr, "forge: out of memory\n");
+    forge_err("forge: out of memory\n");
     goto done;
   }
   for (size_t i = 0; i < all_srcs->count; i++) {
@@ -494,7 +495,7 @@ static int compile_sources(Ctx *c, const char *root, int dir_mode,
     const char *src = srcs->items[i];
     char *obj = obj_path(obj_root, rel_name(c, root, dir_mode, src));
     if (obj == NULL || strlen(obj) >= FORGE_PATH_MAX) {
-      fprintf(stderr, "forge: object path too long for %s\n", src);
+      forge_err("forge: object path too long for %s\n", src);
       free(obj);
       goto done;
     }
@@ -541,7 +542,7 @@ static int compile_sources(Ctx *c, const char *root, int dir_mode,
     } else {
       c->fresh++;
       if (c->o->verbose)
-        info(c, "  up to date %s\n", src);
+        info(c, "  %sup to date%s %s\n", clr(stderr, 'y'), clr(stderr, '0'), src);
       job_free(&j);
     }
   }
@@ -614,7 +615,7 @@ static int link_output(Ctx *c, const char *out, const StrList *objs,
       relink = 1;
 
   if (!relink) {
-    info(c, "  up to date %s\n", out);
+    info(c, "  %sup to date%s %s\n", clr(stderr, 'y'), clr(stderr, '0'), out);
     free(want);
     rc = 0;
     goto done;
@@ -637,13 +638,13 @@ static int link_output(Ctx *c, const char *out, const StrList *objs,
     print_cmd(&argv);
   char **av = argv_ptr(&argv);
   if (av == NULL || proc_run(av) != 0) {
-    fprintf(stderr, "forge: %s failed\n", as_lib ? "archiving" : "linking");
+    forge_err("forge: %s failed\n", as_lib ? "archiving" : "linking");
     unlink(out);
     free(want);
     goto done;
   }
   if (fs_write_all(stamp, want) != 0)
-    fprintf(stderr, "forge: warning: cannot write %s\n", stamp);
+    forge_err("forge: warning: cannot write %s\n", stamp);
   free(want);
   rc = 0;
 
@@ -681,11 +682,11 @@ static int discover(Ctx *c, StrList *srcs) {
     if (fs_find_c_files(c->root, srcs) != 0)
       return -1;
   } else if (strlist_push(srcs, c->root) != 0) {
-    fprintf(stderr, "forge: out of memory\n");
+    forge_err("forge: out of memory\n");
     return -1;
   }
   if (srcs->count == 0) {
-    fprintf(stderr, "forge: no .c files found in '%s'\n", c->cfg->source);
+    forge_err("forge: no .c files found in '%s'\n", c->cfg->source);
     return -1;
   }
   if (!c->cfg->is_lib) {
@@ -695,7 +696,7 @@ static int discover(Ctx *c, StrList *srcs) {
         if (same_path(c->cfg->targets[t].main, srcs->items[i]))
           found = 1;
       if (!found) {
-        fprintf(stderr, "forge: target '%s': main file '%s' is not under '%s'\n",
+        forge_err("forge: target '%s': main file '%s' is not under '%s'\n",
                 c->cfg->targets[t].name, c->cfg->targets[t].main,
                 c->cfg->source);
         return -1;
@@ -707,9 +708,10 @@ static int discover(Ctx *c, StrList *srcs) {
 
 static void summary(const Ctx *c, const char *what, int ok,
                     const struct timespec *start) {
-  fprintf(stderr, "%s %s [%s] in %.3fs (compiled %zu, up to date %zu)\n", what,
-          ok ? "finished" : "FAILED", PROFILE_NAMES[c->o->profile],
-          seconds_since(start), c->compiled, c->fresh);
+  fprintf(stderr, "%s%s %s%s [%s] in %s%.3fs%s (compiled %zu, %sup to date %zu%s)\n",
+          clr(stderr, ok ? 'g' : 'r'), what, ok ? "finished" : "FAILED", clr(stderr, '0'),
+          PROFILE_NAMES[c->o->profile], clr(stderr, 't'), seconds_since(start),
+          clr(stderr, '0'), c->compiled, clr(stderr, 'y'), c->fresh, clr(stderr, '0'));
 }
 
 // ---------------------------------------------------------------- build
@@ -725,7 +727,7 @@ int build_project(const ForgeConfig *cfg, const BuildOpts *opts,
       if (strcmp(cfg->targets[i].name, only_target) == 0)
         only = (int)i;
     if (only < 0) {
-      fprintf(stderr, "forge: no target named '%s'\n", only_target);
+      forge_err("forge: no target named '%s'\n", only_target);
       return 1;
     }
   }
@@ -854,7 +856,7 @@ int build_test(const ForgeConfig *cfg, const BuildOpts *opts) {
   size_t passed = 0, failed = 0;
 
   if (fs_kind("tests") != FS_DIR) {
-    fprintf(stderr, "forge: no tests/ directory\n");
+    forge_err("forge: no tests/ directory\n");
     return 0;
   }
   if (ctx_init(&c, cfg, opts) != 0) {
@@ -866,7 +868,7 @@ int build_test(const ForgeConfig *cfg, const BuildOpts *opts) {
   if (fs_find_c_files("tests", &tsrc) != 0)
     goto done;
   if (tsrc.count == 0) {
-    fprintf(stderr, "forge: no tests found in tests/\n");
+    forge_err("forge: no tests found in tests/\n");
     result = 0;
     goto done;
   }
@@ -897,7 +899,7 @@ int build_test(const ForgeConfig *cfg, const BuildOpts *opts) {
     int ok = strlist_push(&objs, tobj.items[t]) == 0 && add_all(&objs, &cobj) == 0;
     if (!ok || link_output(&c, bin, &objs, 0) != 0) {
       strlist_free(&objs);
-      fprintf(stderr, "  FAIL  %s (could not build)\n", tsrc.items[t]);
+      fprintf(stderr, "  %sFAIL%s  %s (could not build)\n", clr(stderr, 'r'), clr(stderr, '0'), tsrc.items[t]);
       failed++;
       result = 1;
       continue;
@@ -909,18 +911,18 @@ int build_test(const ForgeConfig *cfg, const BuildOpts *opts) {
     int rc = proc_capture(run_argv, output, sizeof(output), 1);
     if (rc == 0) {
       passed++;
-      fprintf(stderr, "  ok    %s\n", tsrc.items[t]);
+      fprintf(stderr, "  %sok%s    %s\n", clr(stderr, 'g'), clr(stderr, '0'), tsrc.items[t]);
       if (opts->verbose && output[0])
         fprintf(stderr, "%s\n", output);
     } else {
       failed++;
       result = 1;
-      fprintf(stderr, "  FAIL  %s (exit code %d)\n", tsrc.items[t], rc);
+      fprintf(stderr, "  %sFAIL%s  %s (exit code %d)\n", clr(stderr, 'r'), clr(stderr, '0'), tsrc.items[t], rc);
       if (output[0])
         fprintf(stderr, "%s\n", output);
     }
   }
-  fprintf(stderr, "\nTest result: %zu passed, %zu failed\n", passed, failed);
+  fprintf(stderr, "\n%sTest result: %zu passed, %zu failed%s\n", clr(stderr, failed ? 'r' : 'g'), passed, failed, clr(stderr, '0'));
 
 done:
   summary(&c, "Test", result == 0, &start);

@@ -1,5 +1,6 @@
 #define _XOPEN_SOURCE 700
 #include "project.h"
+#include "color.h"
 
 #include "cmake.h"
 #include "fs.h"
@@ -23,14 +24,14 @@ static int write_new_file(const char *path, const char *contents) {
       fprintf(stderr, "  %s already exists, left untouched\n", path);
       return 0;
     }
-    fprintf(stderr, "forge: cannot create %s: %s\n", path, strerror(errno));
+    forge_err("forge: cannot create %s: %s\n", path, strerror(errno));
     return -1;
   }
   int ok = fputs(contents, f) >= 0;
   if (fclose(f) != 0)
     ok = 0;
   if (!ok) {
-    fprintf(stderr, "forge: failed to write %s\n", path);
+    forge_err("forge: failed to write %s\n", path);
     return -1;
   }
   fprintf(stderr, "  created %s\n", path);
@@ -49,7 +50,7 @@ static void c_ident(const char *name, char *out, size_t n, int upper) {
 
 static int write_project(const char *name, int is_lib) {
   if (fs_kind("forge.ini") != FS_NONE) {
-    fprintf(stderr, "forge: this is already a Forge project (forge.ini exists)\n");
+    forge_err("forge: this is already a Forge project (forge.ini exists)\n");
     return 1;
   }
 
@@ -58,9 +59,9 @@ static int write_project(const char *name, int is_lib) {
     if (proc_which("git", path, sizeof(path))) {
       char *git[] = {"git", "init", "--quiet", NULL};
       if (proc_run(git) != 0)
-        fprintf(stderr, "forge: 'git init' failed, continuing without git\n");
+        forge_err("forge: 'git init' failed, continuing without git\n");
     } else {
-      fprintf(stderr, "forge: git not found, skipping 'git init'\n");
+      forge_err("forge: git not found, skipping 'git init'\n");
     }
   }
 
@@ -138,21 +139,21 @@ static int write_project(const char *name, int is_lib) {
 
 int project_new(const char *name, int is_lib) {
   if (!config_valid_name(name)) {
-    fprintf(stderr,
+    forge_err(
             "forge: invalid project name '%s' (use letters, digits, '_' or '-', "
             "starting with a letter or '_', max %d characters)\n",
             name, FORGE_NAME_MAX - 1);
     return 1;
   }
   if (fs_kind(name) != FS_NONE) {
-    fprintf(stderr, "forge: '%s' already exists; use 'forge init' inside it\n",
+    forge_err("forge: '%s' already exists; use 'forge init' inside it\n",
             name);
     return 1;
   }
   fprintf(stderr, "Creating %s project '%s'\n", is_lib ? "library" : "binary",
           name);
   if (fs_mkdir_p(name) != 0 || chdir(name) != 0) {
-    fprintf(stderr, "forge: cannot create '%s'\n", name);
+    forge_err("forge: cannot create '%s'\n", name);
     return 1;
   }
   return write_project(name, is_lib);
@@ -161,7 +162,7 @@ int project_new(const char *name, int is_lib) {
 int project_init(int is_lib) {
   char cwd[PATH_MAX];
   if (getcwd(cwd, sizeof(cwd)) == NULL) {
-    fprintf(stderr, "forge: cannot determine current directory\n");
+    forge_err("forge: cannot determine current directory\n");
     return 1;
   }
   const char *base = strrchr(cwd, '/');
@@ -202,7 +203,7 @@ static int check_dir_deletable(const ForgeConfig *cfg, const char *path) {
     return -1;
 
   if (strcmp(rp, cwd) == 0 || !is_within(rp, cwd)) {
-    fprintf(stderr, "forge: refusing to delete '%s': not strictly inside the "
+    forge_err("forge: refusing to delete '%s': not strictly inside the "
                     "project\n", path);
     return -1;
   }
@@ -210,7 +211,7 @@ static int check_dir_deletable(const ForgeConfig *cfg, const char *path) {
   for (size_t i = 0; i < sizeof(protect) / sizeof(protect[0]); i++) {
     char pp[PATH_MAX];
     if (realpath(protect[i], pp) != NULL && is_within(pp, rp)) {
-      fprintf(stderr, "forge: refusing to delete '%s': it contains '%s'\n", path,
+      forge_err("forge: refusing to delete '%s': it contains '%s'\n", path,
               protect[i]);
       return -1;
     }
@@ -225,7 +226,7 @@ int project_remove_dir_checked(const ForgeConfig *cfg, const char *path) {
   if (ok == 0)
     return 0;
   if (fs_remove_tree(path) != 0) {
-    fprintf(stderr, "forge: could not remove '%s': %s\n", path, strerror(errno));
+    forge_err("forge: could not remove '%s': %s\n", path, strerror(errno));
     return -1;
   }
   return 0;
@@ -240,19 +241,19 @@ static int remove_output_file(const char *path) {
   for (const char *const *k = keep; *k; k++) {
     size_t kl = strlen(*k);
     if (n >= kl && strcmp(path + n - kl, *k) == 0) {
-      fprintf(stderr, "forge: refusing to delete '%s'\n", path);
+      forge_err("forge: refusing to delete '%s'\n", path);
       return -1;
     }
   }
   if (!S_ISREG(st.st_mode) && !S_ISLNK(st.st_mode)) {
-    fprintf(stderr, "forge: '%s' is not a regular file, not deleting\n", path);
+    forge_err("forge: '%s' is not a regular file, not deleting\n", path);
     return -1;
   }
   char dir[FORGE_PATH_MAX], rdir[PATH_MAX], cwd[PATH_MAX];
   fs_dir_of(path, dir);
   if (realpath(dir, rdir) == NULL || realpath(".", cwd) == NULL ||
       !is_within(rdir, cwd)) {
-    fprintf(stderr, "forge: refusing to delete '%s': outside the project\n", path);
+    forge_err("forge: refusing to delete '%s': outside the project\n", path);
     return -1;
   }
   return unlink(path) == 0 ? 0 : -1;
@@ -282,7 +283,7 @@ int project_clean(const ForgeConfig *cfg, int all) {
       rc |= remove_output_file(cfg->targets[i].output) != 0;
   }
   if (rc == 0)
-    fprintf(stderr, "Cleaned%s.\n", all ? " (all)" : "");
+    fprintf(stderr, "%sCleaned%s.%s\n", clr(stderr, 'g'), all ? " (all)" : "", clr(stderr, '0'));
   return rc ? 1 : 0;
 }
 

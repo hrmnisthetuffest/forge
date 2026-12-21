@@ -1,5 +1,6 @@
 #define _XOPEN_SOURCE 700
 #include "compare.h"
+#include "color.h"
 
 #include "cmake.h"
 #include "fs.h"
@@ -50,7 +51,7 @@ static void measure(const ForgeConfig *base, const BuildOpts *o, const char *cc,
           (int)sizeof(c.build_dir) ||
       snprintf(c.output, sizeof(c.output), "%s/out", c.build_dir) >=
           (int)sizeof(c.output)) {
-    fprintf(stderr, "forge: build_dir too long for 'compare'\n");
+    forge_err("forge: build_dir too long for 'compare'\n");
     return;
   }
   const char *dir = c.build_dir, *out = c.output;
@@ -70,7 +71,7 @@ static void measure(const ForgeConfig *base, const BuildOpts *o, const char *cc,
   unlink(log); // never write through a planted file or symlink
   int fd = open(log, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
   if (fd < 0 || so < 0 || se < 0) {
-    fprintf(stderr, "forge: cannot capture build output\n");
+    forge_err("forge: cannot capture build output\n");
     return;
   }
   dup2(fd, 1);
@@ -117,7 +118,7 @@ int compare_compilers(const ForgeConfig *cfg, const BuildOpts *opts) {
           PROFILE_NAMES[opts->profile], use_cmake ? "CMake" : "native");
   for (int i = 0; i < 2; i++) {
     if (!proc_which(names[i], path, sizeof(path))) {
-      fprintf(stderr, "  %s: not installed, skipped\n", names[i]);
+      fprintf(stderr, "  %s%s: not installed, skipped%s\n", clr(stderr, 'y'), names[i], clr(stderr, '0'));
       continue;
     }
     fprintf(stderr, "  building with %s...\n", names[i]);
@@ -125,7 +126,7 @@ int compare_compilers(const ForgeConfig *cfg, const BuildOpts *opts) {
     have++;
   }
   if (have == 0) {
-    fprintf(stderr, "forge: neither clang nor gcc is installed\n");
+    forge_err("forge: neither clang nor gcc is installed\n");
     return 1;
   }
   char scratch[FORGE_PATH_MAX + 16];
@@ -135,11 +136,12 @@ int compare_compilers(const ForgeConfig *cfg, const BuildOpts *opts) {
   printf("\n%-8s %-8s %10s %12s %9s\n", "compiler", "status", "build time", "binary size",
          "warnings");
   for (int i = 0; i < have; i++) {
-    printf("%-8s %-8s ", res[i].name, res[i].ok ? "ok" : "FAILED");
+    printf("%-8s %s%-8s%s ", res[i].name, clr(stdout, res[i].ok ? 'g' : 'r'),
+           res[i].ok ? "ok" : "FAILED", clr(stdout, '0'));
     if (!res[i].ok)
       printf("%10s %12s %9s\n", "-", "-", "-");
     else {
-      printf("%9.2fs ", res[i].secs);
+      printf("%s%9.2fs%s ", clr(stdout, 't'), res[i].secs, clr(stdout, '0'));
       if (res[i].size >= 0)
         printf("%10ld B ", res[i].size);
       else
@@ -155,10 +157,10 @@ int compare_compilers(const ForgeConfig *cfg, const BuildOpts *opts) {
   if (!res[0].ok || !res[1].ok) {
     const Result *w = res[0].ok ? &res[0] : (res[1].ok ? &res[1] : NULL);
     if (w)
-      printf("\nRecommendation: %s (the other compiler failed to build this project).\n",
-             w->name);
+      printf("\n%sRecommendation: %s (the other compiler failed to build this project).%s\n",
+             clr(stdout, 'g'), w->name, clr(stdout, '0'));
     else
-      printf("\nBoth compilers failed to build this project.\n");
+      printf("\n%sBoth compilers failed to build this project.%s\n", clr(stdout, 'r'), clr(stdout, '0'));
     return w ? 0 : 1;
   }
 
@@ -181,15 +183,16 @@ int compare_compilers(const ForgeConfig *cfg, const BuildOpts *opts) {
     why[1][nw[1]++] = "fewer warnings", score[1]++;
 
   if (score[0] == score[1]) {
-    printf("\nNo clear winner: both compilers are about equal. Keep your current "
-           "choice (%s).\n", cfg->compiler);
+    printf("\n%sNo clear winner: both compilers are about equal. Keep your current "
+           "choice (%s).%s\n", clr(stdout, 'y'), cfg->compiler, clr(stdout, '0'));
     return 0;
   }
   int w = score[0] > score[1] ? 0 : 1;
-  printf("\nRecommendation: %s (", res[w].name);
+  printf("\n%sRecommendation: %s (", clr(stdout, 'g'), res[w].name);
   for (int i = 0; i < nw[w]; i++)
     printf("%s%s", i ? ", " : "", why[w][i]);
-  printf(")\nSet it with:  [compiler]\n              type = %s\n", res[w].name);
+  printf(")%s\nSet it with:  [compiler]\n              type = %s\n", clr(stdout, '0'),
+         res[w].name);
   printf("Note: one clean build each; run-time speed of the program is not measured.\n");
   return 0;
 }

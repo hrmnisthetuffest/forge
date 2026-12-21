@@ -1,4 +1,5 @@
 #include "tools.h"
+#include "color.h"
 
 #include "fs.h"
 #include "proc.h"
@@ -56,7 +57,7 @@ static int run_chunked(const char *const *prefix, size_t nprefix,
 int tools_fmt(const ForgeConfig *cfg, int check_only) {
   char path[PATH_MAX];
   if (!proc_which("clang-format", path, sizeof(path))) {
-    fprintf(stderr, "forge: clang-format not found in PATH; install it (e.g. "
+    forge_err("forge: clang-format not found in PATH; install it (e.g. "
                     "the 'clang' package) to use 'forge fmt'\n");
     return 1;
   }
@@ -67,7 +68,7 @@ int tools_fmt(const ForgeConfig *cfg, int check_only) {
     return 1;
   }
   if (files.count == 0) {
-    fprintf(stderr, "forge: no .c or .h files to format\n");
+    forge_err("forge: no .c or .h files to format\n");
     strlist_free(&files);
     return 0;
   }
@@ -134,7 +135,7 @@ int tools_lint(const ForgeConfig *cfg, const BuildOpts *opts) {
       free(suffix);
     }
   } else {
-    fprintf(stderr, "  skipped: clang-tidy not installed\n");
+    fprintf(stderr, "  %sskipped: clang-tidy not installed%s\n", clr(stderr, 'y'), clr(stderr, '0'));
   }
 
   fprintf(stderr, "== cppcheck ==\n");
@@ -144,11 +145,12 @@ int tools_lint(const ForgeConfig *cfg, const BuildOpts *opts) {
     if (run_chunked(prefix, 4, &files, NULL, 0) != 0)
       rc = 1;
   } else {
-    fprintf(stderr, "  skipped: cppcheck not installed\n");
+    fprintf(stderr, "  %sskipped: cppcheck not installed%s\n", clr(stderr, 'y'), clr(stderr, '0'));
   }
 
   strlist_free(&flags);
   strlist_free(&files);
-  fprintf(stderr, "Lint %s\n", rc == 0 ? "passed" : "found problems");
+  fprintf(stderr, "%sLint %s%s\n", clr(stderr, rc == 0 ? 'g' : 'r'),
+          rc == 0 ? "passed" : "found problems", clr(stderr, '0'));
   return rc;
 }

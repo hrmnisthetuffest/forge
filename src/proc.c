@@ -1,4 +1,5 @@
 #include "proc.h"
+#include "color.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -24,7 +25,7 @@ static int wait_for(pid_t pid, pid_t *got) {
   while ((r = waitpid(pid, &status, 0)) < 0) {
     if (errno != EINTR) {
       if (errno != ECHILD)
-        fprintf(stderr, "forge: waitpid failed: %s\n", strerror(errno));
+        forge_err("forge: waitpid failed: %s\n", strerror(errno));
       return -1;
     }
   }
@@ -35,7 +36,7 @@ static int wait_for(pid_t pid, pid_t *got) {
 
 static void exec_or_die(char *const argv[]) {
   execvp(argv[0], argv);
-  fprintf(stderr, "forge: cannot execute '%s': %s\n", argv[0], strerror(errno));
+  forge_err("forge: cannot execute '%s': %s\n", argv[0], strerror(errno));
   _exit(127);
 }
 
@@ -44,7 +45,7 @@ pid_t proc_spawn(char *const argv[]) {
   fflush(stderr);
   pid_t pid = fork();
   if (pid < 0) {
-    fprintf(stderr, "forge: fork failed: %s\n", strerror(errno));
+    forge_err("forge: fork failed: %s\n", strerror(errno));
     return -1;
   }
   if (pid == 0)

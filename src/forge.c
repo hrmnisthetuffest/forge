@@ -1,4 +1,5 @@
 #include "build.h"
+#include "color.h"
 #include "cmake.h"
 #include "compare.h"
 #include "config.h"
@@ -98,7 +99,7 @@ static int parse_args(int argc, char *argv[], int start, Args *a) {
       const char *num = s;
       if (strcmp(s, "-j") == 0 || strcmp(s, "--jobs") == 0) {
         if (i + 1 >= argc) {
-          fprintf(stderr, "forge: %s needs a number\n", s);
+          forge_err("forge: %s needs a number\n", s);
           return -1;
         }
         num = argv[++i];
@@ -108,27 +109,27 @@ static int parse_args(int argc, char *argv[], int start, Args *a) {
       char *end;
       long j = strtol(num, &end, 10);
       if (*num == '\0' || *end != '\0' || j < 1 || j > 256) {
-        fprintf(stderr, "forge: invalid job count '%s'\n", num);
+        forge_err("forge: invalid job count '%s'\n", num);
         return -1;
       }
       a->build.jobs = (int)j;
     } else if (s[0] == '-') {
-      fprintf(stderr, "forge: unknown option '%s'\n", s);
+      forge_err("forge: unknown option '%s'\n", s);
       return -1;
     } else if (a->npos < 4) {
       a->positional[a->npos++] = s;
     }
   }
   if (a->have_debug && a->have_release) {
-    fprintf(stderr, "forge: --debug and --release cannot be combined\n");
+    forge_err("forge: --debug and --release cannot be combined\n");
     return -1;
   }
   if (a->build.verbose && a->build.quiet) {
-    fprintf(stderr, "forge: --verbose and --quiet cannot be combined\n");
+    forge_err("forge: --verbose and --quiet cannot be combined\n");
     return -1;
   }
   if (a->lib && a->bin) {
-    fprintf(stderr, "forge: --bin and --lib cannot be combined\n");
+    forge_err("forge: --bin and --lib cannot be combined\n");
     return -1;
   }
   return 0;
@@ -137,7 +138,7 @@ static int parse_args(int argc, char *argv[], int start, Args *a) {
 // Build, then run the target's executable with the arguments after "--".
 static int run_program(const ForgeConfig *cfg, const Args *a, const char *target) {
   if (cfg->is_lib) {
-    fprintf(stderr, "forge: '%s' is a library and cannot be run\n", cfg->name);
+    forge_err("forge: '%s' is a library and cannot be run\n", cfg->name);
     return 1;
   }
   char found[FORGE_PATH_MAX];
@@ -155,7 +156,7 @@ static int run_program(const ForgeConfig *cfg, const Args *a, const char *target
       out = cfg->output;
   }
   if (fs_kind(out) != FS_FILE) {
-    fprintf(stderr, "forge: '%s' was not produced\n", out);
+    forge_err("forge: '%s' was not produced\n", out);
     return 1;
   }
 
@@ -167,7 +168,7 @@ static int run_program(const ForgeConfig *cfg, const Args *a, const char *target
   int nargs = a->dashdash < forge_argc ? forge_argc - first : 0;
   char **args = malloc((size_t)(nargs + 2) * sizeof(char *));
   if (args == NULL) {
-    fprintf(stderr, "forge: out of memory\n");
+    forge_err("forge: out of memory\n");
     return 1;
   }
   int n = 0;
@@ -204,14 +205,14 @@ static int cmd_target(const ForgeConfig *cfg, int argc, char *argv[]) {
     if (parse_args(argc, argv, 3, &a) != 0)
       return 1;
     if (a.npos < 1) {
-      fprintf(stderr, "forge: target %s needs a target name\n", sub);
+      forge_err("forge: target %s needs a target name\n", sub);
       return 1;
     }
     if (strcmp(sub, "build") == 0)
       return build_project(cfg, &a.build, a.positional[0]);
     return run_program(cfg, &a, a.positional[0]);
   }
-  fprintf(stderr, "forge: unknown target command '%s'\n", sub);
+  forge_err("forge: unknown target command '%s'\n", sub);
   return 1;
 }
 
@@ -259,7 +260,7 @@ int main(int argc, char *argv[]) {
     if (strcmp(cmd, *k) == 0)
       is_known = 1;
   if (!is_known) {
-    fprintf(stderr, "forge: unknown command '%s'\n\n", cmd);
+    forge_err("forge: unknown command '%s'\n\n", cmd);
     usage(stderr);
     return 1;
   }
@@ -274,7 +275,7 @@ int main(int argc, char *argv[]) {
     return 1;
   }
   if (loaded > 0) {
-    fprintf(stderr, "forge: could not open forge.ini, using defaults\n");
+    fprintf(stderr, "%sforge: could not open forge.ini, using defaults%s\n", clr(stderr, 'y'), clr(stderr, '0'));
     if (strcmp(cmd, "add") == 0 || strcmp(cmd, "remove") == 0) {
       config_free(&cfg);
       return 1;
@@ -288,7 +289,7 @@ int main(int argc, char *argv[]) {
   else if (cmake_detected() && (strcmp(cmd, "check") == 0 ||
                                 strcmp(cmd, "test") == 0 || strcmp(cmd, "lint") == 0 ||
                                 strcmp(cmd, "target") == 0)) {
-    fprintf(stderr, "forge: this is a CMake project; 'forge %s' only supports native "
+    forge_err("forge: this is a CMake project; 'forge %s' only supports native "
                     "projects.\n       Use 'forge build', then run ctest from the CMake "
                     "build directory.\n", cmd);
     rc = 1;
@@ -299,7 +300,7 @@ int main(int argc, char *argv[]) {
     if (cfg.ntargets == 1) {
       target = cfg.targets[0].name;
     } else if (cfg.ntargets > 1) {
-      fprintf(stderr, "forge: several targets defined; use 'forge target run "
+      forge_err("forge: several targets defined; use 'forge target run "
                       "<name>' (see 'forge target list')\n");
       rc = 1;
       goto out;
@@ -341,7 +342,7 @@ int main(int argc, char *argv[]) {
 #ifdef FORGE_TUI
     rc = tui_run(&cfg, argv[0]);
 #else
-    fprintf(stderr, "forge: this build has no terminal UI; rebuild with "
+    forge_err("forge: this build has no terminal UI; rebuild with "
                     "-DFORGE_TUI and -lncurses\n");
     rc = 1;
 #endif

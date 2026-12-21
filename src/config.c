@@ -1,4 +1,5 @@
 #include "config.h"
+#include "color.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -74,7 +75,7 @@ int config_tokenize(const char *value, StrList *out) {
       p++;
     }
     if (quote) {
-      fprintf(stderr, "forge: unterminated quote in forge.ini value: %s\n",
+      forge_err("forge: unterminated quote in forge.ini value: %s\n",
               value);
       rc = -1;
       break;
@@ -89,7 +90,7 @@ int config_tokenize(const char *value, StrList *out) {
 
 static int store(char *dst, size_t cap, const char *key, const char *value) {
   if (strlen(value) >= cap) {
-    fprintf(stderr, "forge: value of '%s' in forge.ini is too long\n", key);
+    forge_err("forge: value of '%s' in forge.ini is too long\n", key);
     return -1;
   }
   strcpy(dst, value);
@@ -119,7 +120,7 @@ static Target *add_target(ForgeConfig *cfg, const char *name) {
 
 static int parse_dep(ForgeConfig *cfg, const char *name, const char *value) {
   if (!config_valid_name(name)) {
-    fprintf(stderr, "forge: invalid dependency name '%s'\n", name);
+    forge_err("forge: invalid dependency name '%s'\n", name);
     return -1;
   }
   Dep d;
@@ -133,7 +134,7 @@ static int parse_dep(ForgeConfig *cfg, const char *name, const char *value) {
     d.is_git = 1;
     spec = value + 4;
   } else {
-    fprintf(stderr,
+    forge_err(
             "forge: dependency '%s' must be 'path:<dir>' or 'git:<url>[#ref]'\n",
             name);
     return -1;
@@ -142,7 +143,7 @@ static int parse_dep(ForgeConfig *cfg, const char *name, const char *value) {
   size_t loclen = hash ? (size_t)(hash - spec) : strlen(spec);
   if (loclen == 0 || loclen >= sizeof(d.loc) ||
       (hash && strlen(hash + 1) >= sizeof(d.ref))) {
-    fprintf(stderr, "forge: bad location for dependency '%s'\n", name);
+    forge_err("forge: bad location for dependency '%s'\n", name);
     return -1;
   }
   memcpy(d.loc, spec, loclen);
@@ -150,7 +151,7 @@ static int parse_dep(ForgeConfig *cfg, const char *name, const char *value) {
   if (hash)
     strcpy(d.ref, hash + 1);
   if (d.loc[0] == '-' || d.ref[0] == '-') {
-    fprintf(stderr, "forge: bad location for dependency '%s'\n", name);
+    forge_err("forge: bad location for dependency '%s'\n", name);
     return -1;
   }
 
@@ -208,7 +209,7 @@ static int apply(ForgeConfig *cfg, Section sec, int prof, Target *target,
       else if (strcmp(value, "bin") == 0)
         cfg->is_lib = 0;
       else {
-        fprintf(stderr, "forge: type must be 'bin' or 'lib', got '%s'\n", value);
+        forge_err("forge: type must be 'bin' or 'lib', got '%s'\n", value);
         return -1;
       }
     }
@@ -234,7 +235,7 @@ static int apply(ForgeConfig *cfg, Section sec, int prof, Target *target,
       char *end;
       long j = strtol(value, &end, 10);
       if (*value == '\0' || *end != '\0' || j < 0 || j > 256) {
-        fprintf(stderr, "forge: jobs must be a number from 0 to 256\n");
+        forge_err("forge: jobs must be a number from 0 to 256\n");
         return -1;
       }
       cfg->jobs = (int)j;
@@ -280,7 +281,7 @@ static int apply(ForgeConfig *cfg, Section sec, int prof, Target *target,
   case SEC_COMPILER:
     if (strcmp(key, "type") == 0) {
       if (strcmp(value, "clang") != 0 && strcmp(value, "gcc") != 0) {
-        fprintf(stderr, "forge: [compiler] type must be 'clang' or 'gcc', got '%s'\n",
+        forge_err("forge: [compiler] type must be 'clang' or 'gcc', got '%s'\n",
                 value);
         return -1;
       }
@@ -311,7 +312,7 @@ int config_load(ForgeConfig *cfg) {
   while (fgets(line, sizeof(line), file)) {
     // A line longer than the buffer is an error, not a silent truncation.
     if (!strchr(line, '\n') && !feof(file)) {
-      fprintf(stderr, "forge: line too long in forge.ini\n");
+      forge_err("forge: line too long in forge.ini\n");
       rc = -1;
       break;
     }
@@ -323,7 +324,7 @@ int config_load(ForgeConfig *cfg) {
     if (*text == '[') {
       char *close = strchr(text, ']');
       if (close == NULL) {
-        fprintf(stderr, "forge: malformed section header: %s\n", text);
+        forge_err("forge: malformed section header: %s\n", text);
         rc = -1;
         break;
       }
@@ -347,7 +348,7 @@ int config_load(ForgeConfig *cfg) {
         }
       } else if (strncmp(name, "target.", 7) == 0) {
         if (!config_valid_name(name + 7)) {
-          fprintf(stderr, "forge: invalid target name '%s'\n", name + 7);
+          forge_err("forge: invalid target name '%s'\n", name + 7);
           rc = -1;
           break;
         }
@@ -380,12 +381,12 @@ int config_load(ForgeConfig *cfg) {
   if (cfg->is_lib && !cfg->output_set &&
       snprintf(cfg->output, sizeof(cfg->output), "%s/lib%s.a", cfg->build_dir,
                cfg->name) >= (int)sizeof(cfg->output)) {
-    fprintf(stderr, "forge: build_dir is too long\n");
+    forge_err("forge: build_dir is too long\n");
     return -1;
   }
   for (size_t i = 0; i < cfg->ntargets; i++) {
     if (cfg->targets[i].main[0] == '\0') {
-      fprintf(stderr, "forge: target '%s' has no 'main' file\n",
+      forge_err("forge: target '%s' has no 'main' file\n",
               cfg->targets[i].name);
       return -1;
     }
@@ -393,7 +394,7 @@ int config_load(ForgeConfig *cfg) {
         snprintf(cfg->targets[i].output, sizeof(cfg->targets[i].output),
                  "%s/%s", cfg->build_dir,
                  cfg->targets[i].name) >= (int)sizeof(cfg->targets[i].output)) {
-      fprintf(stderr, "forge: build_dir is too long\n");
+      forge_err("forge: build_dir is too long\n");
       return -1;
     }
   }

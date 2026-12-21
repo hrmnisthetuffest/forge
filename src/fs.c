@@ -1,5 +1,6 @@
 #define _XOPEN_SOURCE 700
 #include "fs.h"
+#include "color.h"
 
 #include "config.h"
 
@@ -53,7 +54,7 @@ int fs_mkdir_p(const char *path) {
   char buf[FORGE_PATH_MAX];
   size_t len = strlen(path);
   if (len == 0 || len >= sizeof(buf)) {
-    fprintf(stderr, "forge: invalid directory path\n");
+    forge_err("forge: invalid directory path\n");
     return -1;
   }
   memcpy(buf, path, len + 1);
@@ -64,7 +65,7 @@ int fs_mkdir_p(const char *path) {
     char saved = buf[i];
     buf[i] = '\0';
     if (mkdir(buf, 0755) != 0 && errno != EEXIST) {
-      fprintf(stderr, "forge: cannot create directory '%s': %s\n", buf,
+      forge_err("forge: cannot create directory '%s': %s\n", buf,
               strerror(errno));
       return -1;
     }
@@ -72,7 +73,7 @@ int fs_mkdir_p(const char *path) {
   }
 
   if (fs_kind(path) != FS_DIR) {
-    fprintf(stderr, "forge: '%s' exists but is not a directory\n", path);
+    forge_err("forge: '%s' exists but is not a directory\n", path);
     return -1;
   }
   return 0;
@@ -139,13 +140,13 @@ static int has_suffix(const char *name, const char *suffix) {
 static int scan(const char *dir, const char *const *suffixes, StrList *out,
                 int depth) {
   if (depth > MAX_DEPTH) {
-    fprintf(stderr, "forge: directory tree too deep at '%s'\n", dir);
+    forge_err("forge: directory tree too deep at '%s'\n", dir);
     return -1;
   }
 
   DIR *d = opendir(dir);
   if (d == NULL) {
-    fprintf(stderr, "forge: cannot open directory '%s': %s\n", dir,
+    forge_err("forge: cannot open directory '%s': %s\n", dir,
             strerror(errno));
     return -1;
   }
@@ -163,7 +164,7 @@ static int scan(const char *dir, const char *const *suffixes, StrList *out,
     int n = snprintf(path, sizeof(path), "%s%s%s", dir, slash ? "" : "/",
                      entry->d_name);
     if (n < 0 || (size_t)n >= sizeof(path)) {
-      fprintf(stderr, "forge: path too long under '%s'\n", dir);
+      forge_err("forge: path too long under '%s'\n", dir);
       rc = -1;
       break;
     }
@@ -178,7 +179,7 @@ static int scan(const char *dir, const char *const *suffixes, StrList *out,
       for (const char *const *s = suffixes; *s; s++) {
         if (has_suffix(entry->d_name, *s)) {
           if (strlist_push(out, path) != 0) {
-            fprintf(stderr, "forge: out of memory\n");
+            forge_err("forge: out of memory\n");
             rc = -1;
           }
           break;
