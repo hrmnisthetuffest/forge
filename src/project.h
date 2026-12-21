@@ -15,4 +15,8 @@ int project_clean_profile(const ForgeConfig *cfg, int profile);
 
 int project_info(const ForgeConfig *cfg);
 
+/* Remove a directory only if it passes the same safety checks as `forge clean`
+ * (inside the project, not a source dir, ...). Returns 0 or -1. */
+int project_remove_dir_checked(const ForgeConfig *cfg, const char *path);
+
 #endif

@@ -4,6 +4,7 @@
 #include "cmake.h"
 #include "fs.h"
 #include "proc.h"
+#include "project.h"
 
 #include <fcntl.h>
 #include <limits.h>
@@ -53,7 +54,8 @@ static void measure(const ForgeConfig *base, const BuildOpts *o, const char *cc,
     return;
   }
   const char *dir = c.build_dir, *out = c.output;
-  fs_remove_tree(dir);
+  if (project_remove_dir_checked(base, dir) != 0)
+    return;
   c.ntargets = 0;
 
   // Capture the build's output (ours and its children's) to count warnings.
@@ -65,7 +67,8 @@ static void measure(const ForgeConfig *base, const BuildOpts *o, const char *cc,
   fs_mkdir_p(parent);
   fflush(NULL);
   int so = dup(1), se = dup(2);
-  int fd = open(log, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+  unlink(log); // never write through a planted file or symlink
+  int fd = open(log, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
   if (fd < 0 || so < 0 || se < 0) {
     fprintf(stderr, "forge: cannot capture build output\n");
     return;
@@ -99,7 +102,7 @@ static void measure(const ForgeConfig *base, const BuildOpts *o, const char *cc,
       free(text);
     }
   }
-  fs_remove_tree(dir);
+  project_remove_dir_checked(base, dir);
   unlink(log);
 }
 
@@ -127,7 +130,7 @@ int compare_compilers(const ForgeConfig *cfg, const BuildOpts *opts) {
   }
   char scratch[FORGE_PATH_MAX + 16];
   snprintf(scratch, sizeof(scratch), "%s/compare", cfg->build_dir);
-  fs_remove_tree(scratch);
+  project_remove_dir_checked(cfg, scratch);
 
   printf("\n%-8s %-8s %10s %12s %9s\n", "compiler", "status", "build time", "binary size",
          "warnings");

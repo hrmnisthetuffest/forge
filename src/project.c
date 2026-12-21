@@ -218,7 +218,7 @@ static int check_dir_deletable(const ForgeConfig *cfg, const char *path) {
   return 1;
 }
 
-static int remove_dir_checked(const ForgeConfig *cfg, const char *path) {
+int project_remove_dir_checked(const ForgeConfig *cfg, const char *path) {
   int ok = check_dir_deletable(cfg, path);
   if (ok < 0)
     return -1;
@@ -261,22 +261,22 @@ static int remove_output_file(const char *path) {
 int project_clean_profile(const ForgeConfig *cfg, int profile) {
   char dir[FORGE_PATH_MAX + 16];
   snprintf(dir, sizeof(dir), "%s/%s", cfg->build_dir, PROFILE_NAMES[profile]);
-  return remove_dir_checked(cfg, dir) == 0 ? 0 : 1;
+  return project_remove_dir_checked(cfg, dir) == 0 ? 0 : 1;
 }
 
 int project_clean(const ForgeConfig *cfg, int all) {
   int rc = 0;
   if (all) {
-    rc |= remove_dir_checked(cfg, cfg->build_dir) != 0;
-    rc |= remove_dir_checked(cfg, ".forge") != 0;
+    rc |= project_remove_dir_checked(cfg, cfg->build_dir) != 0;
+    rc |= project_remove_dir_checked(cfg, ".forge") != 0;
   } else {
     for (int p = 0; p < 2; p++)
       rc |= project_clean_profile(cfg, p);
     char link[FORGE_PATH_MAX + 16];
     snprintf(link, sizeof(link), "%s/link", cfg->build_dir);
-    rc |= remove_dir_checked(cfg, link) != 0;
+    rc |= project_remove_dir_checked(cfg, link) != 0;
     snprintf(link, sizeof(link), "%s/cmake", cfg->build_dir); // CMake build trees
-    rc |= remove_dir_checked(cfg, link) != 0;
+    rc |= project_remove_dir_checked(cfg, link) != 0;
     rc |= remove_output_file(cfg->output) != 0;
     for (size_t i = 0; i < cfg->ntargets; i++)
       rc |= remove_output_file(cfg->targets[i].output) != 0;
