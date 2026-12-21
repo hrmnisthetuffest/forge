@@ -71,6 +71,34 @@ output.
 
 Exit codes: `0` success, `1` failure; `run` returns the program's own code.
 
+## Compiler and CMake
+
+- **Compiler:** `[compiler] type = clang|gcc`. Clang is the default when nothing is
+  set. The selected compiler must be installed; Forge never silently switches to the
+  other one and prints how to fix it. The older `[build] compiler = <command>` still
+  works (any compiler command). `forge info` shows the selected compiler, the
+  detected clang/gcc/cmake/ninja versions and the detected build system.
+- **CMake:** if the project directory has a `CMakeLists.txt`, `forge build` uses
+  CMake instead of the native workflow (no INI switch needed, `.c` files next to it
+  don't matter). Forge configures once into `<build_dir>/cmake/<profile>`
+  (`-DCMAKE_C_COMPILER=<selected>`, `CXX` set to the matching `clang++`/`g++`,
+  `CMAKE_BUILD_TYPE=Debug|Release`), preferring the Ninja generator, then Unix
+  Makefiles, then CMake's default, and then runs `cmake --build`
+  (`-j N` and `--verbose` are passed on). Requires CMake 3.13+.
+- **`forge compare [--release]`** builds the project from scratch with every installed
+  compiler (clang, gcc) in a scratch directory (`<build_dir>/compare`, removed
+  afterwards), then compares build time (differences under 5% count as equal),
+  binary size (native only) and warning count, and recommends one. It is a single
+  clean build per compiler and does not measure the program's run-time speed.
+- CMake caches the compiler. If `forge.ini` selects a different compiler than an
+  existing build directory was configured with, Forge stops and tells you to run
+  `forge clean` (which removes `<build_dir>/cmake`).
+- For CMake projects Forge handles `build`, `run` and `clean`. `run` builds, then runs
+  the executable found at the top of `<build_dir>/cmake/<profile>/` (the one named
+  after the project if there are several; arguments after `--` are passed on).
+  `check`, `test`, `lint` and `target` report that they need a native project; use
+  `ctest` in the build directory.
+
 ## forge.ini
 
 ```ini
@@ -79,8 +107,10 @@ name = hello
 version = 0.1.0
 type = bin                 ; bin (default) or lib (static library via ar)
 
+[compiler]
+type = clang               ; clang (default) or gcc
+
 [build]
-compiler = gcc             ; or clang
 source = src               ; a directory (recursive) or a single .c file
 output = build/hello
 build_dir = build          ; objects live in build/<profile>/obj

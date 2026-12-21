@@ -35,6 +35,7 @@ typedef struct {
 
   // [build]
   char compiler[128];
+  int compiler_set; // chosen in forge.ini (as opposed to the clang default)
   char source[FORGE_PATH_MAX]; // A directory (scanned recursively) or a .c file.
   char output[FORGE_PATH_MAX]; // The executable (or static library).
   int output_set;

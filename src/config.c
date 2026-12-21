@@ -14,6 +14,7 @@ typedef enum {
   SEC_PROFILE,
   SEC_TARGET,
   SEC_DEPS,
+  SEC_COMPILER,
   SEC_OTHER
 } Section;
 
@@ -170,7 +171,7 @@ static void set_defaults(ForgeConfig *cfg) {
   memset(cfg, 0, sizeof(*cfg));
   strcpy(cfg->name, "project");
   strcpy(cfg->version, "0.1.0");
-  strcpy(cfg->compiler, "gcc");
+  strcpy(cfg->compiler, "clang"); // default; see [compiler] type
   strcpy(cfg->source, "src");
   strcpy(cfg->output, "build/main");
   strcpy(cfg->build_dir, "build");
@@ -221,8 +222,10 @@ static int apply(ForgeConfig *cfg, Section sec, int prof, Target *target,
       cfg->output_set = 1;
       return store(cfg->output, sizeof(cfg->output), key, value);
     }
-    if (strcmp(key, "compiler") == 0)
+    if (strcmp(key, "compiler") == 0) { // legacy spelling, any compiler command
+      cfg->compiler_set = 1;
       return store(cfg->compiler, sizeof(cfg->compiler), key, value);
+    }
     if (strcmp(key, "build_dir") == 0)
       return store(cfg->build_dir, sizeof(cfg->build_dir), key, value);
     if (strcmp(key, "main") == 0)
@@ -274,6 +277,18 @@ static int apply(ForgeConfig *cfg, Section sec, int prof, Target *target,
   case SEC_DEPS:
     return parse_dep(cfg, key, value);
 
+  case SEC_COMPILER:
+    if (strcmp(key, "type") == 0) {
+      if (strcmp(value, "clang") != 0 && strcmp(value, "gcc") != 0) {
+        fprintf(stderr, "forge: [compiler] type must be 'clang' or 'gcc', got '%s'\n",
+                value);
+        return -1;
+      }
+      cfg->compiler_set = 1;
+      return store(cfg->compiler, sizeof(cfg->compiler), key, value);
+    }
+    return 0;
+
   case SEC_OTHER:
     return 0;
   }
@@ -318,6 +333,8 @@ int config_load(ForgeConfig *cfg) {
         sec = SEC_PROJECT;
       else if (strcmp(name, "build") == 0)
         sec = SEC_BUILD;
+      else if (strcmp(name, "compiler") == 0)
+        sec = SEC_COMPILER;
       else if (strcmp(name, "dependencies") == 0)
         sec = SEC_DEPS;
       else if (strncmp(name, "profile.", 8) == 0) {

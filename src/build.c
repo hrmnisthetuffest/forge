@@ -125,7 +125,12 @@ static int ctx_init(Ctx *c, const ForgeConfig *cfg, const BuildOpts *o) {
 
   char cc[PATH_MAX];
   if (!proc_which(cfg->compiler, cc, sizeof(cc))) {
-    fprintf(stderr, "forge: compiler '%s' not found in PATH\n", cfg->compiler);
+    fprintf(stderr,
+            "forge: compiler '%s' not found in PATH (%s).\n"
+            "       Install it, or choose another with [compiler] type = clang|gcc "
+            "in forge.ini.\n",
+            cfg->compiler,
+            cfg->compiler_set ? "selected in forge.ini" : "clang is Forge's default");
     return -1;
   }
   snprintf(c->cc_id, sizeof(c->cc_id), "%s %lld", cc, fs_mtime_ns(cc));

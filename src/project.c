@@ -1,6 +1,7 @@
 #define _XOPEN_SOURCE 700
 #include "project.h"
 
+#include "cmake.h"
 #include "fs.h"
 #include "proc.h"
 
@@ -79,8 +80,10 @@ static int write_project(const char *name, int is_lib) {
            "type = %s\n"
            "language = c\n"
            "\n"
+           "[compiler]\n"
+           "type = clang\n"
+           "\n"
            "[build]\n"
-           "compiler = gcc\n"
            "source = src\n"
            "output = build/%s%s%s\n"
            "build_dir = build\n"
@@ -272,6 +275,8 @@ int project_clean(const ForgeConfig *cfg, int all) {
     char link[FORGE_PATH_MAX + 16];
     snprintf(link, sizeof(link), "%s/link", cfg->build_dir);
     rc |= remove_dir_checked(cfg, link) != 0;
+    snprintf(link, sizeof(link), "%s/cmake", cfg->build_dir); // CMake build trees
+    rc |= remove_dir_checked(cfg, link) != 0;
     rc |= remove_output_file(cfg->output) != 0;
     for (size_t i = 0; i < cfg->ntargets; i++)
       rc |= remove_output_file(cfg->targets[i].output) != 0;
@@ -304,7 +309,7 @@ int project_info(const ForgeConfig *cfg) {
   }
 
   printf("%s %s (%s)\n", cfg->name, cfg->version, cfg->is_lib ? "library" : "binary");
-  printf("  compiler     %s\n", cfg->compiler);
+  cmake_print_diagnostics(cfg);
   printf("  source       %s (%zu .c file%s)\n", cfg->source, nsrc,
          nsrc == 1 ? "" : "s");
   printf("  output       %s\n", cfg->output);

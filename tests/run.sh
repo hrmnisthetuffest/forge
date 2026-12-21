@@ -174,7 +174,7 @@ printf '[build]\nsource = -evil\n' > forge.ini
 run build; rc 1 "option-like source"
 printf '[build]\nsource = nope\n' > forge.ini
 run build; rc 1 "missing source"; has "does not exist"
-printf '[build]\nsource = src/main.c\nbuild_dir = bd\noutput = out\n' > forge.ini
+printf '[build]\nsource = src/main.c\nbuild_dir = bd\noutput = out\ncompiler = gcc\n' > forge.ini
 run build; rc 0 "output without directory"; exists bd/debug/obj/main.c.o; exists out
 if command -v clang >/dev/null; then
   age; run build; has "compiled 0"
@@ -325,6 +325,96 @@ if command -v clang-format >/dev/null; then
 fi
 OUT=$(PATH=/nonexistent "$FORGE" fmt 2>&1); RC=$?; rc 1 "fmt without clang-format"; has "clang-format not found"
 run lint; has "compiler warnings"
+
+# ------------------------------------------------------- compiler selection + CMake
+# PATH containing only the named tools (plus what a compiler/cmake needs).
+mktools() { local d="$WORK/tools-$1"; shift; mkdir -p "$d"
+  for t in "$@"; do local p; p=$(command -v "$t") && ln -sf "$p" "$d/$t"; done; echo "$d"; }
+BASE="sh uname ld ld.bfd ld.lld as ar ranlib nm strip cc c++ make cat rm mkdir ln sed"
+EMPTY="$WORK/empty-path"; mkdir -p "$EMPTY"
+NO_NINJA=$(mktools nonin cmake clang clang++ gcc g++ $BASE)
+CMAKE_ONLY=$(mktools cmakeonly cmake)
+CP='project(demo C)
+add_executable(app src/main.c)'
+
+newproj cc1; mkdir src
+echo 'int main(void){return 3;}' > src/main.c
+printf '[build]\nsource = src\noutput = build/app\n' > forge.ini
+run build --verbose; rc 0 "native, no compiler setting"; has "clang -Wall"
+run info; has "selected cc  clang (default)"; has "native (Forge)"
+printf '[compiler]\ntype = gcc\n[build]\nsource = src\noutput = build/app\n' > forge.ini
+run build --verbose; rc 0 "native gcc via [compiler]"; has "gcc -Wall"; has "Compiling src/main.c"
+run info; has "selected cc  gcc"
+printf '[build]\ncompiler = gcc\nsource = src\noutput = build/app\n' > forge.ini
+run info; has "selected cc  gcc"
+printf '[compiler]\ntype = tcc\n' > forge.ini
+run build; rc 1 "invalid compiler type"; has "must be 'clang' or 'gcc'"
+printf '[compiler]\ntype = gcc\n[build]\nsource = src\noutput = build/app\n' > forge.ini
+OUT=$(PATH="$EMPTY" "$FORGE" build 2>&1); RC=$?; rc 1 "missing selected compiler"; has "gcc' not found in PATH (selected in forge.ini)"
+printf '[build]\nsource = src\noutput = build/app\n' > forge.ini
+OUT=$(PATH="$EMPTY" "$FORGE" build 2>&1); RC=$?; rc 1 "missing default clang"; has "clang is Forge's default"
+
+if command -v clang >/dev/null && command -v gcc >/dev/null; then
+  printf '[build]\nsource = src\noutput = build/app\n' > forge.ini
+  run compare; rc 0 "compare compilers"; has "clang"; has "gcc"; has "Recommendation"
+  absent build/compare
+  OUT=$(PATH="$EMPTY" "$FORGE" compare 2>&1); RC=$?; rc 1 "compare without compilers"; has "neither clang nor gcc"
+fi
+
+if command -v cmake >/dev/null && command -v clang >/dev/null && command -v gcc >/dev/null; then
+  # CMake project: detected automatically even though src/ holds .c files.
+  newproj cm1; mkdir src
+  echo 'int main(void){return 5;}' > src/main.c
+  printf 'cmake_minimum_required(VERSION 3.13)\n%s\n' "$CP" > CMakeLists.txt
+  printf '[project]\nname = cm1\n' > forge.ini
+  run build; rc 0 "cmake build, default clang"; has "Configuring CMake project (clang"
+  grep -q 'CMAKE_C_COMPILER:STRING=.*clang' build/cmake/debug/CMakeCache.txt && ok || bad "clang passed to CMake"
+  ./build/cmake/debug/app; [ $? = 5 ] && ok || bad "cmake-built binary runs"
+  run info; has "CMake (CMakeLists.txt found)"
+  command -v ninja >/dev/null && { grep -q 'CMAKE_GENERATOR:INTERNAL=Ninja' build/cmake/debug/CMakeCache.txt && ok || bad "Ninja generator preferred"; }
+  run build; rc 0 "cmake rebuild"; hasnt "Configuring"
+  run build --release; rc 0 "cmake release"; exists build/cmake/release/app
+  run run -- x "y z"; rc 5 "run on cmake project returns program exit code"; has "Running build/cmake/debug/app"
+  run test; rc 1 "test on cmake project"; has "CMake project"
+  # Switch compiler after configuration: refused with an explanation.
+  printf '[compiler]\ntype = gcc\n' > forge.ini
+  run build; rc 1 "compiler switch on configured dir"; has "forge clean"; has "configured with"
+  run clean; rc 0 "clean cmake"; absent build/cmake
+  run build; rc 0 "cmake build with gcc after clean"
+  grep -q 'CMAKE_C_COMPILER:STRING=.*\(gcc\|cc\)$' build/cmake/debug/CMakeCache.txt && ok || bad "gcc passed to CMake"
+  printf '[compiler]\ntype = clang\n' > forge.ini
+  run build; rc 1 "switch back refused"
+  # Failures.
+  printf 'cmake_minimum_required(VERSION 3.13)\nproject(demo C)\nadd_executable(app missing.c)\n' > CMakeLists.txt
+  run clean; run build; rc 1 "cmake configuration failure"; has "CMake configuration failed"
+  printf 'cmake_minimum_required(VERSION 3.13)\n%s\n' "$CP" > CMakeLists.txt
+  echo 'int main(void){ return undefined_fn(); }' > src/main.c
+  run clean; run build; rc 1 "cmake compile failure"; has "CMake build failed"
+  # No cmake / no compiler.
+  OUT=$(PATH="$EMPTY" "$FORGE" build 2>&1); RC=$?; rc 1 "cmake missing"; has "'cmake' is not installed"
+  printf '[compiler]\ntype = gcc\n' > forge.ini
+  OUT=$(PATH="$CMAKE_ONLY" "$FORGE" build 2>&1); RC=$?; rc 1 "cmake project, compiler missing"; has "selected in forge.ini"
+  # No Ninja: falls back to Makefiles.
+  echo 'int main(void){return 6;}' > src/main.c
+  printf '[compiler]\ntype = gcc\n' > forge.ini
+  run clean
+  OUT=$(PATH="$NO_NINJA" "$FORGE" build 2>&1); RC=$?; rc 0 "cmake without ninja"
+  grep -q 'CMAKE_GENERATOR:INTERNAL=Unix Makefiles' build/cmake/debug/CMakeCache.txt && ok || bad "Makefile generator without ninja"
+
+  # Paths with spaces (cmake and native).
+  newproj "sp ace cm"; mkdir src
+  echo 'int main(void){return 8;}' > src/main.c
+  printf 'cmake_minimum_required(VERSION 3.13)\n%s\n' "$CP" > CMakeLists.txt
+  run build; rc 0 "cmake in path with spaces"
+  ./build/cmake/debug/app; [ $? = 8 ] && ok || bad "binary from spaced cmake dir"
+  newproj "sp ace native"; mkdir src
+  echo 'int main(void){return 9;}' > src/main.c
+  printf '[build]\nsource = src\noutput = build/app\n' > forge.ini
+  run build; rc 0 "native in path with spaces"
+  run run; rc 9 "run in path with spaces"
+else
+  echo "SKIP: cmake/clang/gcc not all installed; CMake tests not run"
+fi
 
 # ------------------------------------------------------------------------ misc
 run --version; has "forge"

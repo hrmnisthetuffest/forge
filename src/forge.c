@@ -1,4 +1,6 @@
 #include "build.h"
+#include "cmake.h"
+#include "compare.h"
 #include "config.h"
 #include "deps.h"
 #include "fs.h"
@@ -30,8 +32,10 @@ static void usage(FILE *out) {
           "\n"
           "Build:\n"
           "  build [--debug|--release] [--verbose|--quiet] [--clean] [-j N]\n"
+          "                           (uses CMake automatically if CMakeLists.txt exists)\n"
           "  run   [--debug|--release] [-- args...]\n"
           "  check                    syntax-check every source file\n"
+          "  compare [--release]      build with clang and gcc, recommend the better one\n"
           "  clean [--all]            remove build artifacts\n"
           "  test  [--verbose]        build and run tests/*.c\n"
           "  target list | build NAME | run NAME [-- args...]\n"
@@ -136,12 +140,20 @@ static int run_program(const ForgeConfig *cfg, const Args *a, const char *target
     fprintf(stderr, "forge: '%s' is a library and cannot be run\n", cfg->name);
     return 1;
   }
-  if (build_project(cfg, &a->build, target) != 0)
-    return 1;
-
-  const char *out = build_output_path(cfg, target);
-  if (out == NULL)
-    out = cfg->output;
+  char found[FORGE_PATH_MAX];
+  const char *out;
+  if (cmake_detected()) {
+    if (cmake_build(cfg, &a->build) != 0 ||
+        cmake_find_exe(cfg, &a->build, found, sizeof(found)) != 0)
+      return 1;
+    out = found;
+  } else {
+    if (build_project(cfg, &a->build, target) != 0)
+      return 1;
+    out = build_output_path(cfg, target);
+    if (out == NULL)
+      out = cfg->output;
+  }
   if (fs_kind(out) != FS_FILE) {
     fprintf(stderr, "forge: '%s' was not produced\n", out);
     return 1;
@@ -240,7 +252,7 @@ int main(int argc, char *argv[]) {
   }
 
   static const char *const known[] = {"info",  "build", "run",  "check", "clean",
-                                      "test",  "fmt",   "lint", "target", "add",
+                                      "test",  "fmt",   "lint", "compare", "target", "add",
                                       "remove", "update", "deps", "tree", "tui", NULL};
   int is_known = 0;
   for (const char *const *k = known; *k; k++)
@@ -271,7 +283,16 @@ int main(int argc, char *argv[]) {
 
   if (strcmp(cmd, "info") == 0)
     rc = project_info(&cfg);
-  else if (strcmp(cmd, "build") == 0)
+  else if (cmake_detected() && strcmp(cmd, "build") == 0)
+    rc = cmake_build(&cfg, &a.build);
+  else if (cmake_detected() && (strcmp(cmd, "check") == 0 ||
+                                strcmp(cmd, "test") == 0 || strcmp(cmd, "lint") == 0 ||
+                                strcmp(cmd, "target") == 0)) {
+    fprintf(stderr, "forge: this is a CMake project; 'forge %s' only supports native "
+                    "projects.\n       Use 'forge build', then run ctest from the CMake "
+                    "build directory.\n", cmd);
+    rc = 1;
+  } else if (strcmp(cmd, "build") == 0)
     rc = build_project(&cfg, &a.build, NULL);
   else if (strcmp(cmd, "run") == 0) {
     const char *target = NULL;
@@ -284,7 +305,9 @@ int main(int argc, char *argv[]) {
       goto out;
     }
     rc = run_program(&cfg, &a, target);
-  } else if (strcmp(cmd, "check") == 0)
+  } else if (strcmp(cmd, "compare") == 0)
+    rc = compare_compilers(&cfg, &a.build);
+  else if (strcmp(cmd, "check") == 0)
     rc = build_check(&cfg, &a.build);
   else if (strcmp(cmd, "clean") == 0)
     rc = project_clean(&cfg, a.all);
